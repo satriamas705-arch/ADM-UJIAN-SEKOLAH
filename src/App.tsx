@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { Header, AppTab } from './components/Header';
 import { AllocationDashboard } from './components/AllocationDashboard';
 import { RoomSeatingMap } from './components/RoomSeatingMap';
@@ -17,8 +17,13 @@ import { allocateStudentsToRooms } from './utils/allocator';
 import { applyCirculationDayToStudents, CirculationPattern } from './utils/circulation';
 import { syncStoredDocumentsWithSettings } from './utils/examDocuments';
 import { ExamBackupData, persistDocumentExtrasFromBackup } from './utils/backupRestore';
+import {
+  buildLocalDbPayload,
+  fetchLocalDbState,
+  saveLocalDbState,
+} from './utils/localDbClient';
 import { ensureTransparentStampDataUrl } from './utils/imageTransparency';
-import { Check, Sparkles } from 'lucide-react';
+import { Check } from 'lucide-react';
 
 export default function App() {
   // Load state from localStorage or initial defaults
@@ -75,6 +80,9 @@ export default function App() {
   const [activeSearchStudent, setActiveSearchStudent] = useState<Student | null>(null);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [restoreRevision, setRestoreRevision] = useState<number>(0);
+  const [docsVersion, setDocsVersion] = useState<number>(0);
+  const [isLocalDbHydrated, setIsLocalDbHydrated] = useState<boolean>(false);
+  const skipNextAutoSaveRef = useRef<boolean>(false);
   const [previewLaunchConfig, setPreviewLaunchConfig] = useState<{
     docType: PreviewDocType;
     roomId?: string;
@@ -148,6 +156,74 @@ export default function App() {
     }
   }, [schedules]);
 
+  // Listen to journal/handover updates from document previews
+  useEffect(() => {
+    const handleDocsUpdated = () => {
+      setDocsVersion((prev) => prev + 1);
+    };
+    window.addEventListener('autoexam:docs-updated', handleDocsUpdated);
+    return () => window.removeEventListener('autoexam:docs-updated', handleDocsUpdated);
+  }, []);
+
+  // Hydrate state from local-db folder on initial load (or seed local-db if empty)
+  useEffect(() => {
+    let cancelled = false;
+    fetchLocalDbState().then(async (res) => {
+      if (cancelled) return;
+      if (!res) {
+        setIsLocalDbHydrated(true);
+        return;
+      }
+
+      if (res.hasData && res.data) {
+        skipNextAutoSaveRef.current = true;
+        persistDocumentExtrasFromBackup(res.data, true);
+        setSettings(res.data.settings);
+        setRooms(res.data.rooms);
+        setStudents(res.data.students);
+        setSchedules(res.data.schedules);
+        if (res.data.rooms.length > 0) {
+          setSelectedRoomId((prev) =>
+            res.data!.rooms.some((r) => r.id === prev) ? prev : res.data!.rooms[0].id
+          );
+        }
+        setRestoreRevision((prev) => prev + 1);
+      } else {
+        const initialPayload = buildLocalDbPayload(settings, rooms, students, schedules);
+        await saveLocalDbState(initialPayload);
+        window.dispatchEvent(new CustomEvent('autoexam:local-db-synced'));
+      }
+      if (!cancelled) {
+        setIsLocalDbHydrated(true);
+      }
+    });
+
+    return () => {
+      cancelled = true;
+    };
+    // Run once on mount
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // Debounced auto-save to local-db folder whenever any data changes
+  useEffect(() => {
+    if (!isLocalDbHydrated) return;
+    if (skipNextAutoSaveRef.current) {
+      skipNextAutoSaveRef.current = false;
+      return;
+    }
+
+    const timer = window.setTimeout(async () => {
+      const payload = buildLocalDbPayload(settings, rooms, students, schedules);
+      const result = await saveLocalDbState(payload);
+      if (result.ok) {
+        window.dispatchEvent(new CustomEvent('autoexam:local-db-synced'));
+      }
+    }, 450);
+
+    return () => window.clearTimeout(timer);
+  }, [settings, rooms, students, schedules, docsVersion, isLocalDbHydrated]);
+
   const showToast = (msg: string) => {
     setToastMessage(msg);
     setTimeout(() => setToastMessage(null), 3500);
@@ -162,7 +238,7 @@ export default function App() {
     setSelectedRoomId(data.rooms[0]?.id || '');
     setRestoreRevision((prev) => prev + 1);
     showToast(
-      `Data berhasil dipulihkan dari backup ${sourceFormat.toUpperCase()} (${data.students.length} siswa, ${data.rooms.length} ruang, ${data.schedules.length} jadwal).`
+      `Data berhasil dipulihkan dari ${sourceFormat === 'json' ? 'backup JSON / folder lokal' : 'backup SQL'} (${data.students.length} siswa, ${data.rooms.length} ruang, ${data.schedules.length} jadwal).`
     );
   };
 

@@ -957,7 +957,10 @@ export async function parseBackupFile(file: File): Promise<ParsedBackupResult> {
   throw new Error('Format file tidak didukung. Gunakan file backup berekstensi .json atau .sql.');
 }
 
-export function persistDocumentExtrasFromBackup(data: ExamBackupData): void {
-  saveJournalRecords(data.journals || {});
-  saveHandoverRecords(data.handovers || {});
+export function persistDocumentExtrasFromBackup(
+  data: Pick<ExamBackupData, 'journals' | 'handovers'>,
+  suppressEvent = false
+): void {
+  saveJournalRecords(data.journals || {}, suppressEvent);
+  saveHandoverRecords(data.handovers || {}, suppressEvent);
 }

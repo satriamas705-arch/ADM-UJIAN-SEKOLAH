@@ -468,9 +468,15 @@ export function loadJournalRecords(): Record<string, DailyRoomJournalRecord> {
   }
 }
 
-export function saveJournalRecords(records: Record<string, DailyRoomJournalRecord>): void {
+export function saveJournalRecords(
+  records: Record<string, DailyRoomJournalRecord>,
+  suppressEvent = false
+): void {
   try {
     localStorage.setItem(JOURNAL_STORAGE_KEY, JSON.stringify(records));
+    if (!suppressEvent && typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('autoexam:docs-updated'));
+    }
   } catch {
     // ignore storage quota errors
   }
@@ -485,9 +491,15 @@ export function loadHandoverRecords(): Record<string, HandoverBeritaAcaraRecord>
   }
 }
 
-export function saveHandoverRecords(records: Record<string, HandoverBeritaAcaraRecord>): void {
+export function saveHandoverRecords(
+  records: Record<string, HandoverBeritaAcaraRecord>,
+  suppressEvent = false
+): void {
   try {
     localStorage.setItem(HANDOVER_STORAGE_KEY, JSON.stringify(records));
+    if (!suppressEvent && typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('autoexam:docs-updated'));
+    }
   } catch {
     // ignore storage quota errors
   }

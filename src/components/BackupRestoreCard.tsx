@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   Database,
   Download,
@@ -9,6 +9,11 @@ import {
   CheckCircle2,
   RotateCcw,
   X,
+  FolderOpen,
+  Save,
+  History,
+  Trash2,
+  Plus,
 } from 'lucide-react';
 import { ExamSettings, Room, Student, ExamScheduleItem } from '../types';
 import {
@@ -18,6 +23,16 @@ import {
   exportBackupSql,
   parseBackupFile,
 } from '../utils/backupRestore';
+import {
+  buildLocalDbPayload,
+  createLocalDbSnapshot,
+  deleteLocalDbSnapshot,
+  fetchLocalDbState,
+  LocalDbMeta,
+  LocalDbSnapshotInfo,
+  restoreLocalDbSnapshot,
+  saveLocalDbState,
+} from '../utils/localDbClient';
 import { loadJournalRecords, loadHandoverRecords } from '../utils/examDocuments';
 
 interface BackupRestoreCardProps {
@@ -47,8 +62,105 @@ export const BackupRestoreCard: React.FC<BackupRestoreCardProps> = ({
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [isReading, setIsReading] = useState(false);
 
+  // Local folder DB state
+  const [dbMeta, setDbMeta] = useState<LocalDbMeta | null>(null);
+  const [snapshots, setSnapshots] = useState<LocalDbSnapshotInfo[]>([]);
+  const [snapshotLabel, setSnapshotLabel] = useState('');
+  const [isSavingFolder, setIsSavingFolder] = useState(false);
+  const [isCreatingSnapshot, setIsCreatingSnapshot] = useState(false);
+  const [busySnapshotFile, setBusySnapshotFile] = useState<string | null>(null);
+  const [confirmRestoreSnapshot, setConfirmRestoreSnapshot] = useState<LocalDbSnapshotInfo | null>(null);
+  const [folderAvailable, setFolderAvailable] = useState<boolean>(true);
+
   const journalCount = Object.keys(loadJournalRecords()).length;
   const handoverCount = Object.keys(loadHandoverRecords()).length;
+
+  const refreshLocalDbInfo = async () => {
+    const res = await fetchLocalDbState();
+    if (!res) {
+      setFolderAvailable(false);
+      return;
+    }
+    setFolderAvailable(true);
+    setDbMeta(res.meta);
+    setSnapshots(res.snapshots || []);
+  };
+
+  useEffect(() => {
+    refreshLocalDbInfo();
+    const handleSynced = () => {
+      refreshLocalDbInfo();
+    };
+    window.addEventListener('autoexam:local-db-synced', handleSynced);
+    return () => window.removeEventListener('autoexam:local-db-synced', handleSynced);
+  }, []);
+
+  const handleSaveToLocalFolder = async () => {
+    setIsSavingFolder(true);
+    setErrorMessage(null);
+    const payload = buildLocalDbPayload(settings, rooms, students, schedules);
+    const res = await saveLocalDbState(payload);
+    setIsSavingFolder(false);
+
+    if (!res.ok) {
+      setErrorMessage(res.error || 'Gagal menyimpan ke folder database lokal.');
+      return;
+    }
+    if (res.meta) setDbMeta(res.meta);
+    onNotify?.('Seluruh data berhasil disimpan ke folder database lokal (local-db/).');
+  };
+
+  const handleCreateSnapshot = async () => {
+    setIsCreatingSnapshot(true);
+    setErrorMessage(null);
+    const payload = buildLocalDbPayload(settings, rooms, students, schedules);
+    const res = await createLocalDbSnapshot(payload, snapshotLabel.trim());
+    setIsCreatingSnapshot(false);
+
+    if (!res.ok) {
+      setErrorMessage(res.error || 'Gagal membuat snapshot folder.');
+      return;
+    }
+    setSnapshotLabel('');
+    if (res.snapshots) setSnapshots(res.snapshots);
+    onNotify?.(`Snapshot baru tersimpan di local-db/snapshots/${res.filename || ''}.`);
+  };
+
+  const handleConfirmRestoreSnapshot = async () => {
+    if (!confirmRestoreSnapshot) return;
+    setBusySnapshotFile(confirmRestoreSnapshot.filename);
+    setErrorMessage(null);
+
+    const res = await restoreLocalDbSnapshot(confirmRestoreSnapshot.filename);
+    setBusySnapshotFile(null);
+
+    if (!res.ok || !res.data) {
+      setErrorMessage(res.error || 'Gagal memulihkan data dari snapshot folder.');
+      return;
+    }
+
+    if (res.meta) setDbMeta(res.meta);
+    setConfirmRestoreSnapshot(null);
+    onRestoreBackup(res.data, 'json');
+    onNotify?.(`Data berhasil dipulihkan dari snapshot ${confirmRestoreSnapshot.filename}.`);
+  };
+
+  const handleDeleteSnapshot = async (filename: string) => {
+    setBusySnapshotFile(filename);
+    setErrorMessage(null);
+    const res = await deleteLocalDbSnapshot(filename);
+    setBusySnapshotFile(null);
+
+    if (!res.ok) {
+      setErrorMessage(res.error || 'Gagal menghapus snapshot.');
+      return;
+    }
+    if (res.snapshots) setSnapshots(res.snapshots);
+    if (confirmRestoreSnapshot?.filename === filename) {
+      setConfirmRestoreSnapshot(null);
+    }
+    onNotify?.(`Snapshot ${filename} dihapus dari folder local-db/snapshots/.`);
+  };
 
   const handleDownloadJson = () => {
     try {
@@ -97,6 +209,12 @@ export const BackupRestoreCard: React.FC<BackupRestoreCardProps> = ({
     setErrorMessage(null);
   };
 
+  const formatBytes = (bytes: number) => {
+    if (bytes < 1024) return `${bytes} B`;
+    if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+    return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+  };
+
   return (
     <div
       className={`print:hidden bg-white border border-slate-200 rounded-lg ${
@@ -110,10 +228,10 @@ export const BackupRestoreCard: React.FC<BackupRestoreCardProps> = ({
           </div>
           <div>
             <h2 className="text-sm sm:text-base font-bold text-slate-900">
-              Backup &amp; Restore Database (JSON &amp; SQL)
+              Database Lokal Folder &amp; Backup (JSON / SQL)
             </h2>
             <p className="text-xs text-slate-500 mt-0.5">
-              Cadangkan seluruh data siswa, alokasi ruang, jadwal, pengawas, kop surat, jurnal, &amp; BA dalam format <strong>.json</strong> atau dump <strong>.sql</strong>, lalu pulihkan kapan saja.
+              Seluruh data otomatis tersimpan di folder proyek <code className="font-mono bg-slate-100 px-1 py-0.5 rounded text-slate-800">local-db/</code> dan dapat diekspor ke <strong>.json</strong> atau <strong>.sql</strong>.
             </p>
             {!compact && (
               <div className="flex flex-wrap items-center gap-2 mt-2 text-2xs text-slate-600">
@@ -127,7 +245,7 @@ export const BackupRestoreCard: React.FC<BackupRestoreCardProps> = ({
                   {schedules.length} Mapel Jadwal
                 </span>
                 <span className="px-2 py-0.5 bg-slate-100 border border-slate-200 rounded font-medium">
-                  {journalCount} Jurnal · {handoverCount} BA
+                  {journalCount} Jurnal &middot; {handoverCount} BA
                 </span>
               </div>
             )}
@@ -135,6 +253,19 @@ export const BackupRestoreCard: React.FC<BackupRestoreCardProps> = ({
         </div>
 
         <div className="flex flex-wrap items-center gap-2 shrink-0">
+          {folderAvailable && (
+            <button
+              type="button"
+              disabled={isSavingFolder}
+              onClick={handleSaveToLocalFolder}
+              className="flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold text-sky-900 bg-sky-50 hover:bg-sky-100 border border-sky-200 disabled:opacity-60 rounded-md transition-colors"
+              title="Simpan langsung seluruh data ke folder local-db/"
+            >
+              <Save className="w-3.5 h-3.5 text-sky-700" />
+              <span>{isSavingFolder ? 'Menyimpan...' : 'Simpan ke Folder'}</span>
+            </button>
+          )}
+
           <button
             type="button"
             onClick={handleDownloadJson}
@@ -176,6 +307,145 @@ export const BackupRestoreCard: React.FC<BackupRestoreCardProps> = ({
           </button>
         </div>
       </div>
+
+      {/* Local Folder Database Files & Snapshot Manager */}
+      {folderAvailable && (
+        <div className="bg-slate-50 border border-slate-200 rounded-lg p-3.5 space-y-3">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            <div className="flex items-center gap-2 text-xs text-slate-800">
+              <FolderOpen className="w-4 h-4 text-sky-700 shrink-0" />
+              <span className="font-bold">Struktur Folder Database:</span>
+              <code className="font-mono text-2xs bg-white border border-slate-200 px-1.5 py-0.5 rounded text-slate-900">
+                local-db/
+              </code>
+            </div>
+            {dbMeta?.updatedAt && (
+              <span className="text-2xs text-slate-500">
+                Tersimpan otomatis: {new Date(dbMeta.updatedAt).toLocaleString('id-ID')}
+              </span>
+            )}
+          </div>
+
+          <div className="flex flex-wrap gap-1.5 text-2xs">
+            {[
+              'settings.json',
+              'rooms.json',
+              'students.json',
+              'schedules.json',
+              'journals.json',
+              'handovers.json',
+            ].map((fname) => (
+              <span
+                key={fname}
+                className="font-mono px-2 py-0.5 bg-white border border-slate-200 rounded text-slate-700"
+              >
+                local-db/{fname}
+              </span>
+            ))}
+          </div>
+
+          {/* Create Snapshot Row */}
+          <div className="pt-2 border-t border-slate-200 flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
+            <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-700 shrink-0">
+              <History className="w-3.5 h-3.5 text-slate-600" />
+              <span>Snapshot Folder:</span>
+            </div>
+            <input
+              type="text"
+              value={snapshotLabel}
+              onChange={(e) => setSnapshotLabel(e.target.value)}
+              placeholder="Label snapshot (opsional, misal: sebelum-acak-ruang)"
+              className="flex-1 px-2.5 py-1.5 text-xs bg-white border border-slate-300 rounded-md focus:border-slate-900 focus:outline-none"
+            />
+            <button
+              type="button"
+              disabled={isCreatingSnapshot}
+              onClick={handleCreateSnapshot}
+              className="flex items-center justify-center gap-1.5 px-3 py-1.5 text-xs font-bold text-slate-800 bg-white hover:bg-slate-100 border border-slate-300 disabled:opacity-60 rounded-md transition-colors shrink-0"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              <span>{isCreatingSnapshot ? 'Membuat...' : 'Simpan Snapshot'}</span>
+            </button>
+          </div>
+
+          {/* Snapshot List */}
+          {snapshots.length > 0 && (
+            <div className="space-y-1.5 max-h-44 overflow-y-auto pr-1">
+              {snapshots.map((snap) => (
+                <div
+                  key={snap.filename}
+                  className="bg-white border border-slate-200 rounded-md px-3 py-2 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs"
+                >
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <span className="font-semibold text-slate-900 truncate">{snap.label}</span>
+                      <span className="font-mono text-3xs text-slate-500">
+                        {snap.filename} ({formatBytes(snap.sizeBytes)})
+                      </span>
+                    </div>
+                    <div className="text-2xs text-slate-500 mt-0.5">
+                      {new Date(snap.createdAt).toLocaleString('id-ID')} &middot; {snap.counts.students} siswa, {snap.counts.rooms} ruang, {snap.counts.schedules} jadwal
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <button
+                      type="button"
+                      disabled={busySnapshotFile === snap.filename}
+                      onClick={() => setConfirmRestoreSnapshot(snap)}
+                      className="flex items-center gap-1 px-2.5 py-1 text-2xs font-bold text-amber-900 bg-amber-50 hover:bg-amber-100 border border-amber-200 rounded transition-colors"
+                    >
+                      <RotateCcw className="w-3 h-3" />
+                      <span>Pulihkan</span>
+                    </button>
+                    <button
+                      type="button"
+                      disabled={busySnapshotFile === snap.filename}
+                      onClick={() => handleDeleteSnapshot(snap.filename)}
+                      className="p-1 text-rose-600 hover:bg-rose-50 border border-rose-200 rounded transition-colors"
+                      title="Hapus snapshot dari folder local-db/snapshots/"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Confirm Restore from Local Folder Snapshot */}
+      {confirmRestoreSnapshot && (
+        <div className="bg-amber-50/80 border border-amber-300 rounded-lg p-3.5 text-xs flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div>
+            <p className="font-bold text-slate-900">
+              Pulihkan dari snapshot folder: {confirmRestoreSnapshot.label}?
+            </p>
+            <p className="text-2xs text-amber-900 mt-0.5">
+              Data aktif saat ini akan diganti dengan isi file{' '}
+              <span className="font-mono">{confirmRestoreSnapshot.filename}</span> ({confirmRestoreSnapshot.counts.students} siswa, {confirmRestoreSnapshot.counts.rooms} ruang).
+            </p>
+          </div>
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => setConfirmRestoreSnapshot(null)}
+              className="px-3 py-1.5 text-xs font-semibold text-slate-700 bg-white hover:bg-slate-100 border border-slate-300 rounded-md"
+            >
+              Batal
+            </button>
+            <button
+              type="button"
+              disabled={busySnapshotFile === confirmRestoreSnapshot.filename}
+              onClick={handleConfirmRestoreSnapshot}
+              className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold text-white bg-amber-700 hover:bg-amber-800 rounded-md"
+            >
+              <RotateCcw className="w-3.5 h-3.5" />
+              <span>Ya, Pulihkan</span>
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* Parse / Validation Error */}
       {errorMessage && (
