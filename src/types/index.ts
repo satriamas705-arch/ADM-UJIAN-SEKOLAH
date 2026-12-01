@@ -117,6 +117,21 @@ export interface ExamSettings {
 
   // Pilihan Ukuran Kertas Cetak (PDF & Print)
   paperSize?: PaperSize;
+
+  // Konfigurasi Berita Acara Serah Terima Bahan Ujian Kolektif (Per Mapel Semua Ruang)
+  collectiveHandoverConfig?: CollectiveHandoverConfig;
+}
+
+export type HandoverLayoutFormat = 'collective-subject' | 'room-detail';
+
+export interface CollectiveHandoverConfig {
+  examLabel?: string;
+  materialsText?: string;
+  organizerName?: string;
+  organizerNip?: string;
+  organizerRole?: string;
+  showSignatures?: boolean;
+  roomInvigilatorOverrides?: Record<string, string>;
 }
 
 export interface AllocationSummary {

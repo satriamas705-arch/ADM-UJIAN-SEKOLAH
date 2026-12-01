@@ -16,8 +16,16 @@ import {
   UserCheck,
   LayoutGrid,
   Users,
+  ArrowLeftRight,
 } from 'lucide-react';
-import { Student, Room, ExamSettings, ExamScheduleItem, PaperSize } from '../types';
+import {
+  Student,
+  Room,
+  ExamSettings,
+  ExamScheduleItem,
+  PaperSize,
+  HandoverDirectionMode,
+} from '../types';
 import {
   exportAllocationToExcel,
   exportCirculationToExcel,
@@ -43,6 +51,8 @@ import {
   exportDistributionMatrixPdf,
   exportInvigilatorSchedulePdf,
   exportInvigilatorAttendancePdf,
+  exportCollectiveHandoverBeritaAcaraPdf,
+  exportAllCollectiveHandoverBeritaAcaraPdf,
 } from '../utils/exportPdf';
 import {
   getOrderedGradeLevels,
@@ -66,7 +76,10 @@ interface ExportCenterProps {
   schedules?: ExamScheduleItem[];
   onUpdateSettings?: (newSettings: ExamSettings) => void;
   onRestoreBackup?: (data: ExamBackupData, sourceFormat: 'json' | 'sql') => void;
-  onOpenPrintPreview?: (docType: 'seating' | 'room-participants', roomId?: string) => void;
+  onOpenPrintPreview?: (
+    docType: 'seating' | 'room-participants' | 'handover',
+    roomId?: string
+  ) => void;
 }
 
 export const ExportCenter: React.FC<ExportCenterProps> = ({
@@ -112,6 +125,9 @@ export const ExportCenter: React.FC<ExportCenterProps> = ({
     'multi-day' | 'per-day'
   >('multi-day');
   const [selectedInvigilatorDayKey, setSelectedInvigilatorDayKey] = useState<string>('ALL');
+  const [selectedScheduleForHandover, setSelectedScheduleForHandover] = useState<string>('ALL_SUBJECTS');
+  const [handoverDirection, setHandoverDirection] = useState<HandoverDirectionMode>('both');
+  const [handoverBlankNames, setHandoverBlankNames] = useState<boolean>(false);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
 
   const orderedGradeLevels = useMemo(
@@ -408,6 +424,44 @@ export const ExportCenter: React.FC<ExportCenterProps> = ({
       );
     } catch (e: unknown) {
       showSuccess('Gagal mengekspor Daftar Hadir Pengawas PDF: ' + (e instanceof Error ? e.message : String(e)));
+    }
+  };
+
+  const handleExportHandoverPdf = () => {
+    try {
+      if (selectedScheduleForHandover === 'ALL_SUBJECTS') {
+        exportAllCollectiveHandoverBeritaAcaraPdf(
+          rooms,
+          schedules,
+          effectiveSettings,
+          handoverDirection,
+          handoverBlankNames
+        );
+        showSuccess(
+          `Bundel BA Serah Terima Naskah Soal (${Math.max(1, schedules.length)} mapel) berhasil diunduh!`
+        );
+      } else {
+        const sch =
+          schedules.find((s) => s.id === selectedScheduleForHandover) ||
+          schedules[0] || {
+            id: 'default-sch',
+            day: 'Senin',
+            date: effectiveSettings.examDate || '20 April 2026',
+            time: effectiveSettings.examSession || '07.30 - 09.30 WIB',
+            subject: 'Mata Pelajaran Ujian',
+            grade: 'Semua Kelas',
+          };
+        exportCollectiveHandoverBeritaAcaraPdf(
+          rooms,
+          sch,
+          effectiveSettings,
+          handoverDirection,
+          handoverBlankNames
+        );
+        showSuccess(`Berita Acara Serah Terima (${sch.subject}) berhasil diunduh!`);
+      }
+    } catch (e: unknown) {
+      showSuccess('Gagal mengekspor BA Serah Terima PDF: ' + (e instanceof Error ? e.message : String(e)));
     }
   };
 
@@ -1395,6 +1449,108 @@ export const ExportCenter: React.FC<ExportCenterProps> = ({
             >
               <Download className="w-3.5 h-3.5" />
               <span>Daftar Hadir &amp; TTD PDF</span>
+            </button>
+          </div>
+        </div>
+
+        {/* BERITA ACARA SERAH TERIMA NASKAH SOAL (PDF) SECTION */}
+        <div className="bg-white border border-slate-200 rounded-lg p-5 flex flex-col justify-between">
+          <div className="space-y-4">
+            <div className="flex items-center gap-3">
+              <div className="w-10 h-10 rounded-lg bg-indigo-50 border border-indigo-200 flex items-center justify-center text-indigo-700">
+                <ArrowLeftRight className="w-5 h-5" />
+              </div>
+              <div>
+                <h2 className="text-base font-bold text-slate-900">
+                  Berita Acara Serah Terima Naskah Soal (PDF)
+                </h2>
+                <p className="text-xs text-slate-500">
+                  Format resmi Penyelenggara ⇄ Pengawas dengan tabel Ruang, Nama &amp; TTD zig-zag
+                </p>
+              </div>
+            </div>
+
+            <div className="space-y-3 text-xs">
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">
+                  Pilih Mata Pelajaran:
+                </label>
+                <select
+                  value={selectedScheduleForHandover}
+                  onChange={(e) => setSelectedScheduleForHandover(e.target.value)}
+                  className="w-full px-3 py-2 bg-white border border-slate-300 rounded-md focus:border-slate-900 focus:outline-none"
+                >
+                  <option value="ALL_SUBJECTS">
+                    Semua Mata Pelajaran (Bundel {Math.max(1, schedules.length)} Mapel)
+                  </option>
+                  {schedules.map((sch) => (
+                    <option key={sch.id} value={sch.id}>
+                      {sch.day}, {sch.date} — {sch.subject}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">
+                  Jenis Berita Acara:
+                </label>
+                <div className="grid grid-cols-3 gap-1 p-1 bg-slate-100 rounded-md">
+                  {(
+                    [
+                      { id: 'both', label: '2 Lembar (Ambil & Kembali)' },
+                      { id: 'to-invigilator', label: 'Penyelenggara → Pengawas' },
+                      { id: 'to-committee', label: 'Pengawas → Penyelenggara' },
+                    ] as const
+                  ).map((opt) => (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() => setHandoverDirection(opt.id)}
+                      className={`py-1.5 px-2 text-2xs font-bold rounded transition-colors ${
+                        handoverDirection === opt.id
+                          ? 'bg-slate-900 text-white'
+                          : 'text-slate-600 hover:text-slate-900'
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <label className="flex items-center gap-2 text-xs text-slate-700 cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={handoverBlankNames}
+                  onChange={(e) => setHandoverBlankNames(e.target.checked)}
+                  className="rounded border-slate-300 text-slate-900 focus:ring-slate-900"
+                />
+                <span>Kosongkan kolom Nama Pengawas untuk diisi tulis tangan</span>
+              </label>
+
+              <div className="bg-slate-50 rounded-lg p-3 border border-slate-200 text-slate-600">
+                Memuat Kop Surat resmi, nama Pihak Penyelenggara &amp; Kepala Sekolah, tabel kolektif {rooms.length} ruang lengkap dengan kolom Tanda Tangan zig-zag bernomor, dan pernyataan serah terima bahan ujian.
+              </div>
+            </div>
+          </div>
+
+          <div className="mt-6 pt-4 border-t border-slate-100 flex flex-col sm:flex-row items-stretch sm:items-center justify-end gap-2">
+            {onOpenPrintPreview && (
+              <button
+                onClick={() => onOpenPrintPreview('handover')}
+                className="flex items-center justify-center gap-1.5 px-3.5 py-2.5 text-xs font-bold text-slate-700 bg-white hover:bg-slate-50 border border-slate-300 rounded-md transition-colors"
+              >
+                <Printer className="w-3.5 h-3.5 text-slate-500" />
+                <span>Pratinjau / Edit</span>
+              </button>
+            )}
+            <button
+              onClick={handleExportHandoverPdf}
+              className="flex items-center justify-center gap-2 px-4 py-2.5 text-xs font-bold text-white bg-slate-900 hover:bg-slate-800 rounded-md shadow-sm transition-colors"
+            >
+              <Download className="w-3.5 h-3.5" />
+              <span>Unduh BA Serah Terima PDF</span>
             </button>
           </div>
         </div>

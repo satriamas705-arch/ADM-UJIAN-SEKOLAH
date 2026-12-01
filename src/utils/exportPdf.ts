@@ -36,6 +36,9 @@ import {
   getOrderedClassNames,
   getOrderedClassNamesInRoom,
   getSchedulesForStudentCard,
+  getCollectiveRoomNumberLabel,
+  resolveCollectiveHandoverMeta,
+  resolveCollectiveRoomInvigilator,
 } from './examDocuments';
 import {
   getClassColorTheme,
@@ -3698,6 +3701,388 @@ export function exportAllHandoverBeritaAcaraPdf(
 
   doc.save(
     `Bundel_BA_Serah_Terima_${rooms.length}Ruang_${dayGroups.length}Hari_${Date.now()}.pdf`
+  );
+}
+
+/**
+ * Helper to draw a single Collective Handover Berita Acara page (Semua Ruang per Mata Pelajaran)
+ * matching the official school handover format.
+ */
+function renderCollectiveHandoverPage(
+  doc: jsPDF,
+  rooms: Room[],
+  schedule: ExamScheduleItem,
+  settings: ExamSettings,
+  pageDirection: 'to-invigilator' | 'to-committee',
+  blankMode: boolean
+): void {
+  const pageWidth = doc.internal.pageSize.getWidth();
+  const pageHeight = doc.internal.pageSize.getHeight();
+  const marginX = 16;
+  const contentW = pageWidth - marginX * 2;
+  const meta = resolveCollectiveHandoverMeta(settings);
+  const isToInvigilator = pageDirection === 'to-invigilator';
+
+  // Kop Surat
+  const subTitle = isToInvigilator
+    ? `SERAH TERIMA BAHAN ${meta.examLabel.toUpperCase()} DARI PENYELENGGARA KEPADA PENGAWAS`
+    : `SERAH TERIMA BAHAN ${meta.examLabel.toUpperCase()} DARI PENGAWAS KEPADA PENYELENGGARA`;
+
+  // Draw Kop Surat without title first by rendering letterhead and positioning cleanly
+  if (settings.logoLeftPemda) {
+    addImageSafe(doc, settings.logoLeftPemda, marginX, 8, 17, 17);
+  }
+  if (settings.logoRightSchool) {
+    addImageSafe(doc, settings.logoRightSchool, pageWidth - marginX - 17, 8, 17, 17);
+  }
+
+  let curY = 12;
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(8.5);
+  doc.setTextColor(30, 41, 59);
+  doc.text((settings.governmentName || 'PEMERINTAH DAERAH').toUpperCase(), pageWidth / 2, curY, {
+    align: 'center',
+  });
+
+  curY += 5.5;
+  doc.setFontSize(12.5);
+  doc.setTextColor(0, 0, 0);
+  doc.text((settings.schoolName || 'SEKOLAH').toUpperCase(), pageWidth / 2, curY, {
+    align: 'center',
+  });
+
+  curY += 4.5;
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(7.5);
+  doc.setTextColor(51, 65, 85);
+  const contactLine = `${settings.schoolAddress}${settings.schoolPhone ? ' | Telp: ' + settings.schoolPhone : ''}${settings.postalCode ? ' Kode Pos: ' + settings.postalCode : ''}`;
+  doc.text(contactLine, pageWidth / 2, curY, { align: 'center' });
+
+  curY += 3.5;
+  doc.setDrawColor(0, 0, 0);
+  doc.setLineWidth(0.9);
+  doc.line(marginX, curY, pageWidth - marginX, curY);
+  doc.setLineWidth(0.3);
+  doc.line(marginX, curY + 1.1, pageWidth - marginX, curY + 1.1);
+
+  // Title Block
+  curY += 6.5;
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(9.5);
+  doc.setTextColor(0, 0, 0);
+  doc.text('BERITA ACARA', pageWidth / 2, curY, { align: 'center' });
+
+  curY += 4.5;
+  const subTitleLines = doc.splitTextToSize(subTitle, contentW - 4);
+  doc.text(subTitleLines, pageWidth / 2, curY, { align: 'center' });
+  curY += subTitleLines.length * 4.3;
+
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(9.2);
+  doc.text(`TAHUN PELAJARAN ${settings.academicYear}`, pageWidth / 2, curY, { align: 'center' });
+  curY += 7;
+
+  // Opening Narrative
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(9);
+  doc.setTextColor(0, 0, 0);
+  const introStr = `Pada hari ini ${schedule.day} tanggal ${schedule.date} telah diadakan serah terima bahan ${meta.examLabel} yang terdiri atas ${meta.materialsText}`;
+  const introLines = doc.splitTextToSize(introStr, contentW);
+  doc.text(introLines, marginX, curY);
+  curY += introLines.length * 4.2 + 1.5;
+
+  // Mata Pelajaran line
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(9);
+  doc.text('mata pelajaran:', marginX, curY);
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(12);
+  doc.text(schedule.subject || '-', marginX + 29, curY + 0.3);
+  curY += 6.5;
+
+  // Helper to draw Organizer info block
+  const drawOrganizerBlock = () => {
+    const labelX = marginX + 12;
+    const colonX = labelX + 18;
+    const valX = colonX + 3;
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(9);
+    doc.setTextColor(0, 0, 0);
+
+    doc.text('Nama', labelX, curY);
+    doc.text(':', colonX, curY);
+    doc.text(meta.organizerName, valX, curY);
+    curY += 4.5;
+
+    doc.text('NIP', labelX, curY);
+    doc.text(':', colonX, curY);
+    doc.text(`NIP ${meta.organizerNip}`, valX, curY);
+    curY += 4.5;
+
+    doc.text('Jabatan', labelX, curY);
+    doc.text(':', colonX, curY);
+    doc.text(meta.organizerRole, valX, curY);
+    curY += 5;
+  };
+
+  // Helper to draw the Room / Name / Zig-Zag Signature table
+  const drawInvigilatorTable = (estimatedAfterTableH: number) => {
+    const col1W = 14; // Ruang
+    const col2W = (contentW - col1W) * 0.45; // Nama
+    const col3W = contentW - col1W - col2W; // Tanda Tangan
+    const headH = 7.5;
+
+    const availableForTable = Math.max(45, pageHeight - curY - estimatedAfterTableH - 12);
+    const idealRowH =
+      rooms.length <= 5 ? 12.5 : Math.max(7.2, Math.min(12.5, (availableForTable - headH) / Math.max(1, rooms.length)));
+
+    const drawTableHeader = (yPos: number) => {
+      doc.setDrawColor(0, 0, 0);
+      doc.setLineWidth(0.45);
+      doc.rect(marginX, yPos, contentW, headH);
+      doc.line(marginX + col1W, yPos, marginX + col1W, yPos + headH);
+      doc.line(marginX + col1W + col2W, yPos, marginX + col1W + col2W, yPos + headH);
+
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(9);
+      doc.setTextColor(0, 0, 0);
+      doc.text('Ruang', marginX + col1W / 2, yPos + 5, { align: 'center' });
+      doc.text('Nama', marginX + col1W + col2W / 2, yPos + 5, { align: 'center' });
+      doc.text('Tanda Tangan', marginX + col1W + col2W + col3W / 2, yPos + 5, { align: 'center' });
+      return yPos + headH;
+    };
+
+    curY = drawTableHeader(curY);
+    let blockTopY = curY;
+
+    rooms.forEach((room, idx) => {
+      // Check if we need a page break on very large room lists (> 18 rooms)
+      if (curY + idealRowH > pageHeight - 16) {
+        // Close Tanda Tangan outer box on current page
+        doc.setDrawColor(0, 0, 0);
+        doc.setLineWidth(0.45);
+        doc.rect(marginX + col1W + col2W, blockTopY, col3W, curY - blockTopY);
+        doc.addPage();
+        curY = 16;
+        curY = drawTableHeader(curY);
+        blockTopY = curY;
+      }
+
+      const roomNo = getCollectiveRoomNumberLabel(room, idx);
+      const invName = blankMode ? '' : resolveCollectiveRoomInvigilator(room, schedule, settings);
+      const isOdd = idx % 2 === 0;
+
+      // Draw Ruang & Nama cells with full horizontal borders
+      doc.setDrawColor(0, 0, 0);
+      doc.setLineWidth(0.35);
+      doc.rect(marginX, curY, col1W, idealRowH);
+      doc.rect(marginX + col1W, curY, col2W, idealRowH);
+
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(8.8);
+      doc.setTextColor(0, 0, 0);
+      doc.text(roomNo, marginX + col1W / 2, curY + idealRowH / 2 + 1.2, { align: 'center' });
+
+      if (invName) {
+        const nameLines = doc.splitTextToSize(invName, col2W - 4);
+        const startTextY = curY + idealRowH / 2 - ((nameLines.length - 1) * 3.4) / 2 + 1.1;
+        doc.text(nameLines, marginX + col1W + 2.5, startTextY);
+      }
+
+      // Draw Zig-Zag signature number + dashed line inside Tanda Tangan column
+      const sigColX = marginX + col1W + col2W;
+      const halfSigW = col3W * 0.45;
+      const sigStartX = isOdd ? sigColX + 3 : sigColX + col3W * 0.51;
+      const numY = curY + Math.max(4, idealRowH * 0.42);
+      const dashY = curY + idealRowH - 2.2;
+
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(8.5);
+      doc.text(String(idx + 1), sigStartX, numY);
+
+      doc.setLineWidth(0.28);
+      try {
+        (doc as unknown as { setLineDashPattern?: (p: number[], ph: number) => void }).setLineDashPattern?.(
+          [1.6, 1.2],
+          0
+        );
+      } catch {
+        // ignore if unsupported
+      }
+      doc.line(sigStartX + 3.5, dashY, sigStartX + halfSigW, dashY);
+      try {
+        (doc as unknown as { setLineDashPattern?: (p: number[], ph: number) => void }).setLineDashPattern?.(
+          [],
+          0
+        );
+      } catch {
+        // ignore
+      }
+
+      curY += idealRowH;
+    });
+
+    // Draw outer box around the Tanda Tangan column (matching the open-interior look of the image)
+    doc.setDrawColor(0, 0, 0);
+    doc.setLineWidth(0.45);
+    doc.rect(marginX + col1W + col2W, blockTopY, col3W, curY - blockTopY);
+    curY += 4.5;
+  };
+
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(9);
+  doc.setTextColor(0, 0, 0);
+  doc.text('dari:', marginX, curY);
+  curY += 4.5;
+
+  if (isToInvigilator) {
+    drawOrganizerBlock();
+    doc.text('yang selanjutnya disebut sebagai pihak I, kepada:', marginX, curY);
+    curY += 3;
+    drawInvigilatorTable(64);
+  } else {
+    drawInvigilatorTable(82);
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(9);
+    doc.setTextColor(0, 0, 0);
+    doc.text('yang selanjutnya disebut sebagai pihak I, kepada:', marginX, curY);
+    curY += 4.5;
+    drawOrganizerBlock();
+  }
+
+  // Closing & Points 1, 2
+  if (curY + 62 > pageHeight - 10) {
+    doc.addPage();
+    curY = 18;
+  }
+
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(9);
+  doc.setTextColor(0, 0, 0);
+  doc.text('yang selanjutnya disebut pihak-pihak II.', marginX, curY);
+  curY += 5;
+
+  const p1 = `Pihak I telah menyerahkan Bahan ${meta.examLabel} tersebut dalam kondisi baik kepada pihak II.`;
+  const p2 = `Pihak II menyatakan telah menerima Bahan ${meta.examLabel} tersebut dari pihak I dengan jumlah yang sesuai dengan jumlah peserta dalam ruang dan diterima dalam kondisi baik.`;
+
+  const p1Lines = doc.splitTextToSize(p1, contentW - 14);
+  doc.text('1.', marginX + 8, curY);
+  doc.text(p1Lines, marginX + 14, curY);
+  curY += p1Lines.length * 4.2 + 2;
+
+  const p2Lines = doc.splitTextToSize(p2, contentW - 14);
+  doc.text('2.', marginX + 8, curY);
+  doc.text(p2Lines, marginX + 14, curY);
+  curY += p2Lines.length * 4.2 + 8;
+
+  // Bottom 2-column Signature Block
+  if (curY + 34 > pageHeight - 8) {
+    doc.addPage();
+    curY = 20;
+  }
+
+  const leftSigX = marginX + 14;
+  const rightSigX = pageWidth / 2 + 20;
+
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(9);
+  doc.text(isToInvigilator ? 'Pihak I,' : 'Pihak II,', leftSigX, curY);
+  doc.text('Kepala Sekolah', rightSigX, curY);
+
+  if (!blankMode && meta.showSignatures) {
+    renderPdfStampAndSignature(doc, settings, 'committee', leftSigX + 18, curY + 2, {
+      sigW: 28,
+      sigH: 13,
+      stampSize: 22,
+    });
+    renderPdfStampAndSignature(doc, settings, 'headmaster', rightSigX + 18, curY + 2, {
+      sigW: 30,
+      sigH: 14,
+      stampSize: 24,
+    });
+  }
+
+  curY += 20;
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(9);
+  doc.text(meta.organizerName, leftSigX, curY);
+  doc.text(settings.headmaster || '-', rightSigX, curY);
+
+  curY += 4.2;
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(8.8);
+  doc.text(`NIP ${meta.organizerNip}`, leftSigX, curY);
+  doc.text(`NIP ${settings.headmasterNip || '-'}`, rightSigX, curY);
+}
+
+/**
+ * Export Collective Handover Berita Acara PDF for a single subject (all rooms).
+ */
+export function exportCollectiveHandoverBeritaAcaraPdf(
+  rooms: Room[],
+  schedule: ExamScheduleItem,
+  settings: ExamSettings,
+  directionMode: HandoverDirectionMode = 'both',
+  blankMode = false
+): void {
+  const doc = createPdfDoc('portrait', settings);
+
+  if (directionMode === 'both') {
+    renderCollectiveHandoverPage(doc, rooms, schedule, settings, 'to-invigilator', blankMode);
+    doc.addPage();
+    renderCollectiveHandoverPage(doc, rooms, schedule, settings, 'to-committee', blankMode);
+  } else {
+    renderCollectiveHandoverPage(doc, rooms, schedule, settings, directionMode, blankMode);
+  }
+
+  const safeSubject = (schedule.subject || 'Mapel').replace(/[^a-zA-Z0-9]+/g, '_');
+  doc.save(`BA_Serah_Terima_Naskah_${safeSubject}_${Date.now()}.pdf`);
+}
+
+/**
+ * Export bundled Collective Handover Berita Acara PDF for all scheduled subjects.
+ */
+export function exportAllCollectiveHandoverBeritaAcaraPdf(
+  rooms: Room[],
+  schedules: ExamScheduleItem[],
+  settings: ExamSettings,
+  directionMode: HandoverDirectionMode = 'both',
+  blankMode = false
+): void {
+  const activeSchedules: ExamScheduleItem[] =
+    schedules.length > 0
+      ? schedules
+      : [
+          {
+            id: 'default-sch',
+            day: 'Senin',
+            date: settings.examDate || '20 Oktober 2026',
+            time: settings.examSession || '07.30 - 09.30 WIB',
+            subject: 'Mata Pelajaran Ujian',
+            grade: 'Semua Kelas',
+          },
+        ];
+
+  const doc = createPdfDoc('portrait', settings);
+  let pageCount = 0;
+
+  for (const sch of activeSchedules) {
+    if (directionMode === 'both') {
+      if (pageCount > 0) doc.addPage();
+      renderCollectiveHandoverPage(doc, rooms, sch, settings, 'to-invigilator', blankMode);
+      pageCount += 1;
+      doc.addPage();
+      renderCollectiveHandoverPage(doc, rooms, sch, settings, 'to-committee', blankMode);
+      pageCount += 1;
+    } else {
+      if (pageCount > 0) doc.addPage();
+      renderCollectiveHandoverPage(doc, rooms, sch, settings, directionMode, blankMode);
+      pageCount += 1;
+    }
+  }
+
+  doc.save(
+    `Bundel_BA_Serah_Terima_Naskah_${activeSchedules.length}Mapel_${Date.now()}.pdf`
   );
 }
 

@@ -16,20 +16,27 @@ import {
   Room,
   Student,
   ExamSettings,
+  ExamScheduleItem,
   ExamDayGroup,
   DailyRoomJournalRecord,
   HandoverBeritaAcaraRecord,
   HandoverDirectionMode,
+  HandoverLayoutFormat,
+  CollectiveHandoverConfig,
 } from '../types';
 import { OfficialSignatureGraphic } from './OfficialSignatureGraphic';
+import { DEFAULT_PEMDA_LOGO, DEFAULT_SCHOOL_LOGO } from '../utils/defaultLogos';
 import {
   extractCityFromSettings,
   extractSignatureDateFromSettings,
   formatRoomNumberLabel,
+  getCollectiveRoomNumberLabel,
   getRoomDaySessionEntries,
   getRoomDaySessionInvigilator,
   getRoomDaySessionInvigilatorNip,
   getRoomDaySessionSummaryLabel,
+  resolveCollectiveHandoverMeta,
+  resolveCollectiveRoomInvigilator,
 } from '../utils/examDocuments';
 
 interface JournalControlBarProps {
@@ -377,6 +384,8 @@ interface HandoverControlBarProps {
   isEditing: boolean;
   onToggleEditing: () => void;
   roomStudentsCount: number;
+  layoutFormat?: HandoverLayoutFormat;
+  onChangeLayoutFormat?: (fmt: HandoverLayoutFormat) => void;
 }
 
 export const HandoverControlBar: React.FC<HandoverControlBarProps> = ({
@@ -395,6 +404,8 @@ export const HandoverControlBar: React.FC<HandoverControlBarProps> = ({
   isEditing,
   onToggleEditing,
   roomStudentsCount,
+  layoutFormat = 'room-detail',
+  onChangeLayoutFormat,
 }) => {
   const updateSession = (
     scheduleId: string,
@@ -430,6 +441,37 @@ export const HandoverControlBar: React.FC<HandoverControlBarProps> = ({
 
   return (
     <div className="print:hidden bg-white border border-slate-200 rounded-lg p-3.5 space-y-3">
+      {onChangeLayoutFormat && (
+        <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-slate-100">
+          <span className="text-2xs font-bold text-slate-600 uppercase tracking-wide">
+            Format Berita Acara:
+          </span>
+          <div className="flex flex-wrap items-center gap-1 p-0.5 bg-slate-100 rounded-md text-2xs font-bold">
+            <button
+              type="button"
+              onClick={() => onChangeLayoutFormat('collective-subject')}
+              className={`px-2.5 py-1 rounded transition-colors ${
+                layoutFormat === 'collective-subject'
+                  ? 'bg-slate-900 text-white shadow-2xs'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              Kolektif Semua Ruang (Per Mapel)
+            </button>
+            <button
+              type="button"
+              onClick={() => onChangeLayoutFormat('room-detail')}
+              className={`px-2.5 py-1 rounded transition-colors ${
+                layoutFormat === 'room-detail'
+                  ? 'bg-slate-900 text-white shadow-2xs'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              Detail Naskah &amp; LJU (Per Ruang)
+            </button>
+          </div>
+        </div>
+      )}
       {/* Row 1: Day Selector + Direction Switcher */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-1.5">
@@ -1263,3 +1305,617 @@ export const ExamHandoverSheet: React.FC<ExamHandoverSheetProps> = ({
     </div>
   );
 };
+
+interface CollectiveHandoverControlBarProps {
+  rooms: Room[];
+  schedules: ExamScheduleItem[];
+  selectedSchedule: ExamScheduleItem;
+  onSelectScheduleId: (scheduleId: string) => void;
+  settings: ExamSettings;
+  onUpdateConfig: (nextConfig: CollectiveHandoverConfig) => void;
+  onResetConfig: () => void;
+  directionMode: HandoverDirectionMode;
+  onChangeDirectionMode: (mode: HandoverDirectionMode) => void;
+  blankMode: boolean;
+  onToggleBlankMode: (val: boolean) => void;
+  isEditing: boolean;
+  onToggleEditing: () => void;
+  layoutFormat: HandoverLayoutFormat;
+  onChangeLayoutFormat: (fmt: HandoverLayoutFormat) => void;
+}
+
+export const CollectiveHandoverControlBar: React.FC<CollectiveHandoverControlBarProps> = ({
+  rooms,
+  schedules,
+  selectedSchedule,
+  onSelectScheduleId,
+  settings,
+  onUpdateConfig,
+  onResetConfig,
+  directionMode,
+  onChangeDirectionMode,
+  blankMode,
+  onToggleBlankMode,
+  isEditing,
+  onToggleEditing,
+  layoutFormat,
+  onChangeLayoutFormat,
+}) => {
+  const cfg = settings.collectiveHandoverConfig || {};
+  const meta = resolveCollectiveHandoverMeta(settings);
+
+  const updateField = <K extends keyof CollectiveHandoverConfig>(
+    key: K,
+    value: CollectiveHandoverConfig[K]
+  ) => {
+    onUpdateConfig({
+      ...cfg,
+      [key]: value,
+    });
+  };
+
+  const updateRoomInvigilator = (roomId: string, value: string) => {
+    const mapKey = `${selectedSchedule.id}::${roomId}`;
+    onUpdateConfig({
+      ...cfg,
+      roomInvigilatorOverrides: {
+        ...(cfg.roomInvigilatorOverrides || {}),
+        [mapKey]: value,
+      },
+    });
+  };
+
+  return (
+    <div className="print:hidden bg-white border border-slate-200 rounded-lg p-3.5 space-y-3">
+      {/* Row 0: Layout Format Switcher */}
+      <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-slate-100">
+        <span className="text-2xs font-bold text-slate-600 uppercase tracking-wide">
+          Format Berita Acara:
+        </span>
+        <div className="flex flex-wrap items-center gap-1 p-0.5 bg-slate-100 rounded-md text-2xs font-bold">
+          <button
+            type="button"
+            onClick={() => onChangeLayoutFormat('collective-subject')}
+            className={`px-2.5 py-1 rounded transition-colors ${
+              layoutFormat === 'collective-subject'
+                ? 'bg-slate-900 text-white shadow-2xs'
+                : 'text-slate-600 hover:text-slate-900'
+            }`}
+          >
+            Kolektif Semua Ruang (Per Mapel)
+          </button>
+          <button
+            type="button"
+            onClick={() => onChangeLayoutFormat('room-detail')}
+            className={`px-2.5 py-1 rounded transition-colors ${
+              layoutFormat === 'room-detail'
+                ? 'bg-slate-900 text-white shadow-2xs'
+                : 'text-slate-600 hover:text-slate-900'
+            }`}
+          >
+            Detail Naskah &amp; LJU (Per Ruang)
+          </button>
+        </div>
+      </div>
+
+      {/* Row 1: Subject Selector + Blank/Filled + Edit */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="text-xs font-bold text-slate-700 flex items-center gap-1">
+            <Calendar className="w-3.5 h-3.5 text-slate-500" />
+            Mata Pelajaran:
+          </span>
+          <select
+            value={selectedSchedule.id}
+            onChange={(e) => onSelectScheduleId(e.target.value)}
+            className="px-2.5 py-1.5 text-xs font-bold bg-white border border-slate-300 rounded-md focus:border-slate-900 focus:outline-none max-w-[320px]"
+          >
+            {schedules.map((sch) => (
+              <option key={sch.id} value={sch.id}>
+                {sch.day}, {sch.date} — {sch.subject}
+              </option>
+            ))}
+          </select>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="flex items-center bg-slate-100 p-0.5 rounded-md text-2xs font-semibold">
+            <button
+              type="button"
+              onClick={() => onToggleBlankMode(false)}
+              className={`px-2.5 py-1 rounded transition-colors ${
+                !blankMode ? 'bg-white text-slate-900 shadow-2xs' : 'text-slate-600'
+              }`}
+            >
+              Mode Terisi
+            </button>
+            <button
+              type="button"
+              onClick={() => onToggleBlankMode(true)}
+              className={`px-2.5 py-1 rounded transition-colors ${
+                blankMode ? 'bg-white text-slate-900 shadow-2xs' : 'text-slate-600'
+              }`}
+            >
+              Kosongkan Kolom Nama (Tulis Tangan)
+            </button>
+          </div>
+
+          <button
+            type="button"
+            onClick={onToggleEditing}
+            className={`flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold rounded-md border transition-colors ${
+              isEditing
+                ? 'bg-indigo-700 text-white border-indigo-700'
+                : 'bg-white text-slate-800 border-slate-300 hover:bg-slate-50'
+            }`}
+          >
+            <Edit3 className="w-3.5 h-3.5" />
+            <span>{isEditing ? 'Tutup Edit Data BA' : 'Edit Pihak & Pengawas'}</span>
+          </button>
+        </div>
+      </div>
+
+      {/* Row 2: Handover Direction */}
+      <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-slate-100">
+        <span className="text-2xs font-bold text-slate-600 uppercase tracking-wide">
+          Jenis Lembar BA:
+        </span>
+        <div className="flex flex-wrap items-center gap-1.5">
+          <button
+            type="button"
+            onClick={() => onChangeDirectionMode('both')}
+            className={`flex items-center gap-1.5 px-2.5 py-1 text-xs font-semibold rounded-md border transition-colors ${
+              directionMode === 'both'
+                ? 'bg-slate-900 text-white border-slate-900'
+                : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+            }`}
+          >
+            <ArrowLeftRight className="w-3.5 h-3.5" />
+            <span>Keduanya (2 Halaman: Ambil &amp; Kembali)</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => onChangeDirectionMode('to-invigilator')}
+            className={`flex items-center gap-1.5 px-2.5 py-1 text-xs font-semibold rounded-md border transition-colors ${
+              directionMode === 'to-invigilator'
+                ? 'bg-slate-900 text-white border-slate-900'
+                : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+            }`}
+          >
+            <ArrowRight className="w-3.5 h-3.5" />
+            <span>Penyelenggara → Pengawas</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => onChangeDirectionMode('to-committee')}
+            className={`flex items-center gap-1.5 px-2.5 py-1 text-xs font-semibold rounded-md border transition-colors ${
+              directionMode === 'to-committee'
+                ? 'bg-teal-700 text-white border-teal-700'
+                : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+            }`}
+          >
+            <ArrowLeft className="w-3.5 h-3.5" />
+            <span>Pengawas → Penyelenggara</span>
+          </button>
+        </div>
+      </div>
+
+      {/* Collapsible Editor */}
+      {isEditing && (
+        <div className="pt-3 border-t border-slate-200 space-y-3 text-xs">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="font-bold text-slate-800">
+              Pengaturan Teks &amp; Pihak Berita Acara Serah Terima Bahan Ujian
+            </span>
+            <button
+              type="button"
+              onClick={onResetConfig}
+              className="flex items-center gap-1 px-2.5 py-1 text-2xs font-semibold bg-slate-50 text-slate-700 border border-slate-200 hover:bg-slate-100 rounded-md transition-colors"
+            >
+              <RotateCcw className="w-3 h-3" />
+              <span>Reset ke Standar</span>
+            </button>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label className="block text-2xs font-semibold text-slate-600 mb-1">
+                Sebutan Jenis Ujian (Judul &amp; Kalimat)
+              </label>
+              <input
+                type="text"
+                value={cfg.examLabel ?? ''}
+                placeholder={meta.examLabel}
+                onChange={(e) => updateField('examLabel', e.target.value)}
+                className="w-full px-2.5 py-1.5 border border-slate-300 rounded-md focus:border-slate-900 focus:outline-none"
+              />
+            </div>
+            <div>
+              <label className="block text-2xs font-semibold text-slate-600 mb-1">
+                Kelengkapan Bahan Ujian yang Diserahterimakan
+              </label>
+              <input
+                type="text"
+                value={cfg.materialsText ?? ''}
+                placeholder={meta.materialsText}
+                onChange={(e) => updateField('materialsText', e.target.value)}
+                className="w-full px-2.5 py-1.5 border border-slate-300 rounded-md focus:border-slate-900 focus:outline-none"
+              />
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <div>
+              <label className="block text-2xs font-semibold text-slate-600 mb-1">
+                Nama Pihak Penyelenggara
+              </label>
+              <input
+                type="text"
+                value={cfg.organizerName ?? ''}
+                placeholder={meta.organizerName}
+                onChange={(e) => updateField('organizerName', e.target.value)}
+                className="w-full px-2.5 py-1.5 border border-slate-300 rounded-md focus:border-slate-900 focus:outline-none"
+              />
+            </div>
+            <div>
+              <label className="block text-2xs font-semibold text-slate-600 mb-1">
+                NIP Pihak Penyelenggara
+              </label>
+              <input
+                type="text"
+                value={cfg.organizerNip ?? ''}
+                placeholder={meta.organizerNip}
+                onChange={(e) => updateField('organizerNip', e.target.value)}
+                className="w-full px-2.5 py-1.5 font-mono border border-slate-300 rounded-md focus:border-slate-900 focus:outline-none"
+              />
+            </div>
+            <div>
+              <label className="block text-2xs font-semibold text-slate-600 mb-1">
+                Jabatan Pihak Penyelenggara
+              </label>
+              <input
+                type="text"
+                value={cfg.organizerRole ?? ''}
+                placeholder={meta.organizerRole}
+                onChange={(e) => updateField('organizerRole', e.target.value)}
+                className="w-full px-2.5 py-1.5 border border-slate-300 rounded-md focus:border-slate-900 focus:outline-none"
+              />
+            </div>
+          </div>
+
+          <label className="inline-flex items-center gap-2 text-xs text-slate-700 cursor-pointer select-none">
+            <input
+              type="checkbox"
+              checked={meta.showSignatures}
+              onChange={(e) => updateField('showSignatures', e.target.checked)}
+              className="rounded border-slate-300 text-slate-900 focus:ring-slate-900"
+            />
+            <span>Tampilkan gambar TTD &amp; Stempel Sekolah di bagian bawah dokumen (saat Mode Terisi)</span>
+          </label>
+
+          {/* Per-room invigilator overrides for the active subject */}
+          <div className="border border-slate-200 rounded-md overflow-hidden">
+            <div className="bg-slate-100 px-3 py-1.5 text-2xs font-bold text-slate-700 border-b border-slate-200">
+              Nama Pengawas per Ruang untuk Mapel &ldquo;{selectedSchedule.subject}&rdquo; (Kosongkan jika ditulis tangan)
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2 p-2.5 bg-slate-50">
+              {rooms.map((room, idx) => {
+                const roomNo = getCollectiveRoomNumberLabel(room, idx);
+                const resolvedName = resolveCollectiveRoomInvigilator(room, selectedSchedule, settings);
+                const overrideVal = cfg.roomInvigilatorOverrides?.[`${selectedSchedule.id}::${room.id}`];
+                return (
+                  <div key={room.id} className="flex items-center gap-2 bg-white border border-slate-200 rounded px-2 py-1">
+                    <span className="text-2xs font-bold text-slate-700 shrink-0 w-14">
+                      Ruang {roomNo}
+                    </span>
+                    <input
+                      type="text"
+                      value={overrideVal !== undefined ? overrideVal : resolvedName}
+                      onChange={(e) => updateRoomInvigilator(room.id, e.target.value)}
+                      placeholder="Nama pengawas..."
+                      className="flex-1 min-w-0 text-xs px-1.5 py-0.5 border border-slate-200 rounded focus:border-slate-900 focus:outline-none"
+                    />
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};
+
+interface CollectiveHandoverSheetProps {
+  rooms: Room[];
+  schedule: ExamScheduleItem;
+  settings: ExamSettings;
+  directionMode: HandoverDirectionMode;
+  blankMode: boolean;
+}
+
+const SingleCollectiveHandoverPage: React.FC<{
+  rooms: Room[];
+  schedule: ExamScheduleItem;
+  settings: ExamSettings;
+  pageDirection: 'to-invigilator' | 'to-committee';
+  blankMode: boolean;
+  includeKop?: boolean;
+}> = ({ rooms, schedule, settings, pageDirection, blankMode, includeKop = false }) => {
+  const meta = resolveCollectiveHandoverMeta(settings);
+  const isToInvigilator = pageDirection === 'to-invigilator';
+  const subTitle = isToInvigilator
+    ? `SERAH TERIMA BAHAN ${meta.examLabel.toUpperCase()} DARI PENYELENGGARA KEPADA PENGAWAS`
+    : `SERAH TERIMA BAHAN ${meta.examLabel.toUpperCase()} DARI PENGAWAS KEPADA PENYELENGGARA`;
+
+  const rowHeightClass =
+    rooms.length <= 6
+      ? 'h-12 print:h-11'
+      : rooms.length <= 10
+        ? 'h-9 print:h-8'
+        : 'h-7 print:h-7';
+
+  const organizerBlock = (
+    <div className="pl-8 sm:pl-12 my-1.5 text-xs text-black space-y-0.5">
+      <div className="grid grid-cols-[74px_10px_1fr] items-baseline">
+        <span>Nama</span>
+        <span>:</span>
+        <span className="font-normal">{meta.organizerName}</span>
+      </div>
+      <div className="grid grid-cols-[74px_10px_1fr] items-baseline">
+        <span>NIP</span>
+        <span>:</span>
+        <span>NIP {meta.organizerNip}</span>
+      </div>
+      <div className="grid grid-cols-[74px_10px_1fr] items-baseline">
+        <span>Jabatan</span>
+        <span>:</span>
+        <span>{meta.organizerRole}</span>
+      </div>
+    </div>
+  );
+
+  const invigilatorTable = (
+    <div className="my-2">
+      <table className="w-full border-collapse border-[1.5px] border-black text-xs text-black">
+        <thead>
+          <tr>
+            <th className="border-[1.5px] border-black px-2 py-1.5 text-center font-bold w-14">
+              Ruang
+            </th>
+            <th className="border-[1.5px] border-black px-3 py-1.5 text-center font-bold w-[41%]">
+              Nama
+            </th>
+            <th className="border-[1.5px] border-black px-3 py-1.5 text-center font-bold">
+              Tanda Tangan
+            </th>
+          </tr>
+        </thead>
+        <tbody>
+          {rooms.map((room, idx) => {
+            const roomNo = getCollectiveRoomNumberLabel(room, idx);
+            const invName = blankMode
+              ? ''
+              : resolveCollectiveRoomInvigilator(room, schedule, settings);
+            const isOdd = idx % 2 === 0;
+            const isLast = idx === rooms.length - 1;
+
+            return (
+              <tr key={room.id} className={rowHeightClass}>
+                <td className="border border-black px-2 py-1 text-center font-normal align-middle">
+                  {roomNo}
+                </td>
+                <td className="border border-black px-2.5 py-1 text-left align-middle">
+                  {invName}
+                </td>
+                <td
+                  className={`border-r border-black px-3 py-1 align-middle ${
+                    isLast ? 'border-b border-black' : 'border-b-0'
+                  }`}
+                >
+                  <div
+                    className={`flex flex-col justify-end h-full ${
+                      isOdd ? 'items-start' : 'items-end'
+                    }`}
+                  >
+                    <div className="w-[46%] flex flex-col justify-between pt-0.5 pb-1">
+                      <span className="text-xs leading-none">{idx + 1}</span>
+                      <div className="mt-3.5 border-b border-dashed border-black w-full" />
+                    </div>
+                  </div>
+                </td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+    </div>
+  );
+
+  return (
+    <div className="text-black space-y-2.5 print:space-y-2 text-xs leading-relaxed">
+      {includeKop && (
+        <>
+          <div className="flex items-center justify-between gap-4 pb-3 print:pb-1.5">
+            <div className="w-16 h-16 print:w-12 print:h-12 flex items-center justify-center shrink-0">
+              <img
+                src={settings.logoLeftPemda || DEFAULT_PEMDA_LOGO}
+                alt="Logo Pemda"
+                className="max-w-full max-h-full object-contain"
+              />
+            </div>
+            <div className="flex-1 text-center space-y-0.5">
+              <p className="text-xs print:text-2xs font-bold text-slate-800 tracking-widest uppercase">
+                {settings.governmentName}
+              </p>
+              <h2 className="text-lg sm:text-xl print:text-base font-bold text-slate-950 font-serif tracking-tight uppercase">
+                {settings.schoolName}
+              </h2>
+              <p className="text-2xs text-slate-600">
+                {settings.schoolAddress}
+                {settings.schoolPhone ? ` | Telp: ${settings.schoolPhone}` : ''}
+                {settings.postalCode ? ` Kode Pos ${settings.postalCode}` : ''}
+              </p>
+              <p className="text-2xs text-slate-500 font-mono">
+                {settings.schoolEmail ? `Email: ${settings.schoolEmail}` : ''}
+                {settings.schoolWebsite ? ` | Website: ${settings.schoolWebsite}` : ''}
+              </p>
+            </div>
+            <div className="w-16 h-16 print:w-12 print:h-12 flex items-center justify-center shrink-0">
+              <img
+                src={settings.logoRightSchool || DEFAULT_SCHOOL_LOGO}
+                alt="Logo Sekolah"
+                className="max-w-full max-h-full object-contain"
+              />
+            </div>
+          </div>
+          <div className="w-full border-b-[3px] border-b-black border-double mb-4 print:mb-2" />
+        </>
+      )}
+
+      {/* Document Title */}
+      <div className="text-center space-y-0.5 pb-1">
+        <p className="text-xs font-semibold uppercase tracking-wide">BERITA ACARA</p>
+        <h3 className="text-xs sm:text-sm font-semibold uppercase tracking-tight">
+          {subTitle}
+        </h3>
+        <p className="text-xs font-medium uppercase">
+          TAHUN PELAJARAN {settings.academicYear}
+        </p>
+      </div>
+
+      {/* Opening Paragraph */}
+      <div className="space-y-1.5 text-xs">
+        <p className="text-justify leading-snug">
+          Pada hari ini {schedule.day} tanggal {schedule.date} telah diadakan serah terima bahan{' '}
+          {meta.examLabel} yang terdiri atas {meta.materialsText}
+        </p>
+        <div className="flex items-baseline gap-5 pt-0.5">
+          <span>mata pelajaran:</span>
+          <span className="text-sm sm:text-base font-bold text-black">{schedule.subject}</span>
+        </div>
+      </div>
+
+      {/* Middle Section: Pihak I & Pihak II depending on direction */}
+      <div className="space-y-1">
+        <p>dari:</p>
+        {isToInvigilator ? (
+          <>
+            {organizerBlock}
+            <p>yang selanjutnya disebut sebagai pihak I, kepada:</p>
+            {invigilatorTable}
+          </>
+        ) : (
+          <>
+            {invigilatorTable}
+            <p>yang selanjutnya disebut sebagai pihak I, kepada:</p>
+            {organizerBlock}
+          </>
+        )}
+        <p>yang selanjutnya disebut pihak-pihak II.</p>
+      </div>
+
+      {/* Numbered Statements */}
+      <ol className="list-decimal pl-9 space-y-1.5 text-xs leading-snug">
+        <li>
+          Pihak I telah menyerahkan Bahan {meta.examLabel} tersebut dalam kondisi baik kepada pihak II.
+        </li>
+        <li>
+          Pihak II menyatakan telah menerima Bahan {meta.examLabel} tersebut dari pihak I dengan jumlah
+          yang sesuai dengan jumlah peserta dalam ruang dan diterima dalam kondisi baik.
+        </li>
+      </ol>
+
+      {/* Bottom 2-Column Signature Block */}
+      <div className="pt-5 print:pt-4 grid grid-cols-2 gap-8 text-xs text-black print-keep-with-prev">
+        <div className="pl-6 sm:pl-10">
+          <p>{isToInvigilator ? 'Pihak I,' : 'Pihak II,'}</p>
+          {!blankMode && meta.showSignatures ? (
+            <OfficialSignatureGraphic
+              signatureUrl={settings.committeeSignature}
+              heightClass="h-14 print:h-12"
+              align="left"
+            />
+          ) : (
+            <div className="h-14 print:h-12" />
+          )}
+          <p className="font-bold">{meta.organizerName}</p>
+          <p>NIP {meta.organizerNip}</p>
+        </div>
+
+        <div className="pl-6 sm:pl-12">
+          <p>Kepala Sekolah</p>
+          {!blankMode && meta.showSignatures ? (
+            <OfficialSignatureGraphic
+              signatureUrl={settings.headmasterSignature}
+              stampUrl={settings.schoolStamp}
+              heightClass="h-14 print:h-12"
+              align="left"
+            />
+          ) : (
+            <div className="h-14 print:h-12" />
+          )}
+          <p className="font-bold">{settings.headmaster}</p>
+          <p>NIP {settings.headmasterNip || '-'}</p>
+        </div>
+      </div>
+    </div>
+  );
+};
+
+export const CollectiveHandoverSheet: React.FC<CollectiveHandoverSheetProps> = ({
+  rooms,
+  schedule,
+  settings,
+  directionMode,
+  blankMode,
+}) => {
+  if (directionMode === 'to-invigilator') {
+    return (
+      <SingleCollectiveHandoverPage
+        rooms={rooms}
+        schedule={schedule}
+        settings={settings}
+        pageDirection="to-invigilator"
+        blankMode={blankMode}
+      />
+    );
+  }
+
+  if (directionMode === 'to-committee') {
+    return (
+      <SingleCollectiveHandoverPage
+        rooms={rooms}
+        schedule={schedule}
+        settings={settings}
+        pageDirection="to-committee"
+        blankMode={blankMode}
+      />
+    );
+  }
+
+  return (
+    <div className="space-y-10 print:space-y-0">
+      <SingleCollectiveHandoverPage
+        rooms={rooms}
+        schedule={schedule}
+        settings={settings}
+        pageDirection="to-invigilator"
+        blankMode={blankMode}
+      />
+      <div className="border-t-2 border-dashed border-slate-300 pt-8 print:border-t-0 print:pt-0 print:break-before-page">
+        <SingleCollectiveHandoverPage
+          rooms={rooms}
+          schedule={schedule}
+          settings={settings}
+          pageDirection="to-committee"
+          blankMode={blankMode}
+          includeKop
+        />
+      </div>
+    </div>
+  );
+};
+

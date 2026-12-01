@@ -1047,5 +1047,63 @@ export function getSchedulesForStudentCard(
     .map((entry) => entry.item);
 }
 
+export interface ResolvedCollectiveHandoverMeta {
+  examLabel: string;
+  materialsText: string;
+  organizerName: string;
+  organizerNip: string;
+  organizerRole: string;
+  showSignatures: boolean;
+}
 
+export function resolveCollectiveHandoverMeta(
+  settings: ExamSettings
+): ResolvedCollectiveHandoverMeta {
+  const cfg = settings.collectiveHandoverConfig || {};
+  const defaultExamLabel = (settings.activityName || settings.examTitle || 'Ujian Sekolah').trim();
+  const examLabel = (cfg.examLabel ?? '').trim() || defaultExamLabel;
+  const materialsText =
+    (cfg.materialsText ?? '').trim() ||
+    'Naskah Soal, Lembar Jawab, Berita Acara Penyelenggaraan dan Daftar Hadir Peserta';
+  const organizerName = (cfg.organizerName ?? '').trim() || settings.committeeHead || '-';
+  const organizerNip = (cfg.organizerNip ?? '').trim() || settings.committeeNip || '-';
+  const organizerRole =
+    (cfg.organizerRole ?? '').trim() || `Ketua Panitia Pelaksana ${examLabel}`;
+  const showSignatures = cfg.showSignatures !== undefined ? cfg.showSignatures : true;
 
+  return {
+    examLabel,
+    materialsText,
+    organizerName,
+    organizerNip,
+    organizerRole,
+    showSignatures,
+  };
+}
+
+export function getCollectiveRoomNumberLabel(room: Room, index: number): string {
+  const nameMatch = room.name.match(/\d+/);
+  if (nameMatch) return String(Number(nameMatch[0]));
+  const codeMatch = room.code.match(/\d+/);
+  if (codeMatch) return String(Number(codeMatch[0]));
+  return String(index + 1);
+}
+
+export function resolveCollectiveRoomInvigilator(
+  room: Room,
+  schedule: ExamScheduleItem | undefined,
+  settings: ExamSettings
+): string {
+  const overrides = settings.collectiveHandoverConfig?.roomInvigilatorOverrides;
+  if (schedule && overrides) {
+    const key = `${schedule.id}::${room.id}`;
+    if (Object.prototype.hasOwnProperty.call(overrides, key)) {
+      return overrides[key] || '';
+    }
+  }
+  const resolved = getScheduleRoomInvigilators(room, schedule, settings).invigilator1 || '';
+  if (/^pengawas\s+ruang/i.test(resolved.trim())) {
+    return '';
+  }
+  return resolved;
+}
