@@ -24,6 +24,7 @@ import {
   GraduationCap,
   Check,
 } from 'lucide-react';
+import { motion, AnimatePresence } from 'motion/react';
 import { Student, Room, ExamSettings, SortMethod, AllocationSummary } from '../types';
 import { AppTab } from './Header';
 import {
@@ -230,59 +231,87 @@ export const AllocationDashboard: React.FC<AllocationDashboardProps> = ({
 
       {/* KPI Stat Cards */}
       <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-        <div className="bg-white border border-slate-200 rounded-lg p-4">
+        <motion.div
+          initial={{ opacity: 0, y: 8 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.22, delay: 0.02 }}
+          className="interactive-card bg-white border border-slate-200/90 rounded-xl p-4 shadow-2xs"
+        >
           <div className="flex items-center justify-between">
-            <span className="text-xs font-medium text-slate-500">Total Siswa Terdaftar</span>
-            <Users className="w-4 h-4 text-slate-400" />
+            <span className="text-xs font-semibold text-slate-500">Total Siswa Terdaftar</span>
+            <span className="w-8 h-8 rounded-lg bg-indigo-50 text-indigo-600 flex items-center justify-center">
+              <Users className="w-4 h-4" />
+            </span>
           </div>
-          <div className="mt-2 flex items-baseline gap-2">
+          <div className="mt-2.5 flex items-baseline gap-2">
             <span className="text-2xl font-bold font-mono tabular-nums text-slate-900">
               {summary.totalStudents}
             </span>
             <span className="text-xs text-slate-500">orang</span>
           </div>
-        </div>
+        </motion.div>
 
-        <div className="bg-white border border-slate-200 rounded-lg p-4">
+        <motion.div
+          initial={{ opacity: 0, y: 8 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.22, delay: 0.06 }}
+          className="interactive-card bg-white border border-slate-200/90 rounded-xl p-4 shadow-2xs"
+        >
           <div className="flex items-center justify-between">
-            <span className="text-xs font-medium text-slate-500">Kapasitas Kursi Total</span>
-            <Armchair className="w-4 h-4 text-slate-400" />
+            <span className="text-xs font-semibold text-slate-500">Kapasitas Kursi Total</span>
+            <span className="w-8 h-8 rounded-lg bg-sky-50 text-sky-600 flex items-center justify-center">
+              <Armchair className="w-4 h-4" />
+            </span>
           </div>
-          <div className="mt-2 flex items-baseline gap-2">
+          <div className="mt-2.5 flex items-baseline gap-2">
             <span className="text-2xl font-bold font-mono tabular-nums text-slate-900">
               {summary.totalCapacity}
             </span>
             <span className="text-xs text-slate-500">di {summary.totalRooms} ruang</span>
           </div>
-        </div>
+        </motion.div>
 
-        <div className="bg-white border border-slate-200 rounded-lg p-4">
+        <motion.div
+          initial={{ opacity: 0, y: 8 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.22, delay: 0.1 }}
+          className="interactive-card bg-white border border-slate-200/90 rounded-xl p-4 shadow-2xs"
+        >
           <div className="flex items-center justify-between">
-            <span className="text-xs font-medium text-slate-500">Siswa Teralokasi</span>
-            <CheckCircle2 className="w-4 h-4 text-emerald-600" />
+            <span className="text-xs font-semibold text-slate-500">Siswa Teralokasi</span>
+            <span className="w-8 h-8 rounded-lg bg-emerald-50 text-emerald-600 flex items-center justify-center">
+              <CheckCircle2 className="w-4 h-4" />
+            </span>
           </div>
-          <div className="mt-2 flex items-baseline gap-2">
+          <div className="mt-2.5 flex items-baseline gap-2">
             <span className="text-2xl font-bold font-mono tabular-nums text-emerald-700">
               {summary.allocatedStudents}
             </span>
-            <span className="text-xs text-slate-500">
+            <span className="text-xs text-slate-500 font-mono tabular-nums">
               ({summary.totalStudents > 0 ? Math.round((summary.allocatedStudents / summary.totalStudents) * 100) : 0}%)
             </span>
           </div>
-        </div>
+        </motion.div>
 
-        <div className="bg-white border border-slate-200 rounded-lg p-4">
+        <motion.div
+          initial={{ opacity: 0, y: 8 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.22, delay: 0.14 }}
+          className="interactive-card bg-white border border-slate-200/90 rounded-xl p-4 shadow-2xs"
+        >
           <div className="flex items-center justify-between">
-            <span className="text-xs font-medium text-slate-500">Sisa Kursi Kosong</span>
-            <Building2 className="w-4 h-4 text-slate-400" />
+            <span className="text-xs font-semibold text-slate-500">Sisa Kursi Kosong</span>
+            <span className="w-8 h-8 rounded-lg bg-slate-100 text-slate-600 flex items-center justify-center">
+              <Building2 className="w-4 h-4" />
+            </span>
           </div>
-          <div className="mt-2 flex items-baseline gap-2">
+          <div className="mt-2.5 flex items-baseline gap-2">
             <span className="text-2xl font-bold font-mono tabular-nums text-slate-700">
               {summary.remainingCapacity}
             </span>
             <span className="text-xs text-slate-500">kursi cadangan</span>
           </div>
-        </div>
+        </motion.div>
       </div>
 
       {/* Capacity Warning if not enough room */}
@@ -300,14 +329,14 @@ export const AllocationDashboard: React.FC<AllocationDashboardProps> = ({
       )}
 
       {/* Control Panel: Konfigurasi Pembagian Ruang Ujian Otomatis */}
-      <div className="bg-white border border-slate-200 rounded-lg p-5 space-y-5">
+      <div className="bg-white border border-slate-200/90 rounded-xl p-5 space-y-5 shadow-2xs">
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-4 border-b border-slate-200">
           <div>
             <div className="flex items-center gap-2">
               <h2 className="text-base font-bold text-slate-900">
                 Konfigurasi Pembagian Ruang Ujian Otomatis
               </h2>
-              <span className="text-2xs font-bold px-2 py-0.5 rounded-full bg-slate-900 text-white font-mono">
+              <span className="text-2xs font-bold px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-200 font-mono">
                 5 METODE TERSEDIA
               </span>
             </div>
@@ -318,22 +347,25 @@ export const AllocationDashboard: React.FC<AllocationDashboardProps> = ({
 
           <div className="flex items-center gap-2">
             {isAllocated && (
-              <button
+              <motion.button
+                whileTap={{ scale: 0.97 }}
                 onClick={onResetAllocation}
-                className="flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 border border-slate-300 rounded-md transition-colors"
+                className="flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 border border-slate-300 rounded-lg transition-colors"
               >
                 <RotateCcw className="w-3.5 h-3.5" />
                 Reset Alokasi
-              </button>
+              </motion.button>
             )}
 
-            <button
+            <motion.button
+              whileHover={{ scale: 1.01 }}
+              whileTap={{ scale: 0.98 }}
               onClick={onRunAllocation}
-              className="flex items-center gap-2 px-5 py-2.5 text-xs font-bold text-white bg-slate-900 hover:bg-slate-800 rounded-md shadow-sm transition-colors"
+              className="flex items-center gap-2 px-5 py-2.5 text-xs font-bold text-white bg-gradient-to-r from-indigo-600 to-slate-900 hover:from-indigo-500 hover:to-slate-800 rounded-lg shadow-md shadow-indigo-950/15 transition-all"
             >
               <Play className="w-3.5 h-3.5 fill-current" />
               <span>Jalankan Pembagian Otomatis</span>
-            </button>
+            </motion.button>
           </div>
         </div>
 
@@ -341,10 +373,10 @@ export const AllocationDashboard: React.FC<AllocationDashboardProps> = ({
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-3">
           {/* Method 1: Class Order */}
           <label
-            className={`relative flex flex-col p-3.5 rounded-lg border cursor-pointer transition-all ${
+            className={`relative flex flex-col p-3.5 rounded-xl border cursor-pointer transition-all duration-150 ${
               settings.sortMethod === 'class-order'
-                ? 'border-slate-900 bg-slate-50 ring-2 ring-slate-900/10 shadow-2xs'
-                : 'border-slate-200 hover:border-slate-300 bg-white'
+                ? 'border-indigo-600 bg-indigo-50/40 ring-2 ring-indigo-600/15 shadow-sm'
+                : 'border-slate-200 hover:border-slate-300 hover:-translate-y-0.5 bg-white'
             }`}
           >
             <div className="flex items-center justify-between">
@@ -371,10 +403,10 @@ export const AllocationDashboard: React.FC<AllocationDashboardProps> = ({
 
           {/* Method 2: Cross-class */}
           <label
-            className={`relative flex flex-col p-3.5 rounded-lg border cursor-pointer transition-all ${
+            className={`relative flex flex-col p-3.5 rounded-xl border cursor-pointer transition-all duration-150 ${
               settings.sortMethod === 'nis-cross-class'
-                ? 'border-slate-900 bg-slate-50 ring-2 ring-slate-900/10 shadow-2xs'
-                : 'border-slate-200 hover:border-slate-300 bg-white'
+                ? 'border-indigo-600 bg-indigo-50/40 ring-2 ring-indigo-600/15 shadow-sm'
+                : 'border-slate-200 hover:border-slate-300 hover:-translate-y-0.5 bg-white'
             }`}
           >
             <div className="flex items-center justify-between">
@@ -388,7 +420,7 @@ export const AllocationDashboard: React.FC<AllocationDashboardProps> = ({
                 value="nis-cross-class"
                 checked={settings.sortMethod === 'nis-cross-class'}
                 onChange={() => onUpdateSettings({ ...settings, sortMethod: 'nis-cross-class' })}
-                className="text-slate-900 focus:ring-slate-900"
+                className="text-indigo-600 focus:ring-indigo-600"
               />
             </div>
             <span className="text-2xs font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 rounded px-1.5 py-0.5 mt-1.5 inline-block w-fit">
@@ -401,10 +433,10 @@ export const AllocationDashboard: React.FC<AllocationDashboardProps> = ({
 
           {/* Method 3: Ascending */}
           <label
-            className={`relative flex flex-col p-3.5 rounded-lg border cursor-pointer transition-all ${
+            className={`relative flex flex-col p-3.5 rounded-xl border cursor-pointer transition-all duration-150 ${
               settings.sortMethod === 'nis-asc'
-                ? 'border-slate-900 bg-slate-50 ring-2 ring-slate-900/10 shadow-2xs'
-                : 'border-slate-200 hover:border-slate-300 bg-white'
+                ? 'border-indigo-600 bg-indigo-50/40 ring-2 ring-indigo-600/15 shadow-sm'
+                : 'border-slate-200 hover:border-slate-300 hover:-translate-y-0.5 bg-white'
             }`}
           >
             <div className="flex items-center justify-between">
@@ -418,7 +450,7 @@ export const AllocationDashboard: React.FC<AllocationDashboardProps> = ({
                 value="nis-asc"
                 checked={settings.sortMethod === 'nis-asc'}
                 onChange={() => onUpdateSettings({ ...settings, sortMethod: 'nis-asc' })}
-                className="text-slate-900 focus:ring-slate-900"
+                className="text-indigo-600 focus:ring-indigo-600"
               />
             </div>
             <span className="text-2xs font-semibold text-slate-600 bg-slate-100 border border-slate-200 rounded px-1.5 py-0.5 mt-1.5 inline-block w-fit">
@@ -431,10 +463,10 @@ export const AllocationDashboard: React.FC<AllocationDashboardProps> = ({
 
           {/* Method 4: Odd-Even */}
           <label
-            className={`relative flex flex-col p-3.5 rounded-lg border cursor-pointer transition-all ${
+            className={`relative flex flex-col p-3.5 rounded-xl border cursor-pointer transition-all duration-150 ${
               settings.sortMethod === 'nis-odd-even'
-                ? 'border-slate-900 bg-slate-50 ring-2 ring-slate-900/10 shadow-2xs'
-                : 'border-slate-200 hover:border-slate-300 bg-white'
+                ? 'border-indigo-600 bg-indigo-50/40 ring-2 ring-indigo-600/15 shadow-sm'
+                : 'border-slate-200 hover:border-slate-300 hover:-translate-y-0.5 bg-white'
             }`}
           >
             <div className="flex items-center justify-between">
@@ -448,7 +480,7 @@ export const AllocationDashboard: React.FC<AllocationDashboardProps> = ({
                 value="nis-odd-even"
                 checked={settings.sortMethod === 'nis-odd-even'}
                 onChange={() => onUpdateSettings({ ...settings, sortMethod: 'nis-odd-even' })}
-                className="text-slate-900 focus:ring-slate-900"
+                className="text-indigo-600 focus:ring-indigo-600"
               />
             </div>
             <span className="text-2xs font-semibold text-slate-600 bg-slate-100 border border-slate-200 rounded px-1.5 py-0.5 mt-1.5 inline-block w-fit">
@@ -461,10 +493,10 @@ export const AllocationDashboard: React.FC<AllocationDashboardProps> = ({
 
           {/* Method 5: Descending */}
           <label
-            className={`relative flex flex-col p-3.5 rounded-lg border cursor-pointer transition-all ${
+            className={`relative flex flex-col p-3.5 rounded-xl border cursor-pointer transition-all duration-150 ${
               settings.sortMethod === 'nis-desc'
-                ? 'border-slate-900 bg-slate-50 ring-2 ring-slate-900/10 shadow-2xs'
-                : 'border-slate-200 hover:border-slate-300 bg-white'
+                ? 'border-indigo-600 bg-indigo-50/40 ring-2 ring-indigo-600/15 shadow-sm'
+                : 'border-slate-200 hover:border-slate-300 hover:-translate-y-0.5 bg-white'
             }`}
           >
             <div className="flex items-center justify-between">
@@ -478,7 +510,7 @@ export const AllocationDashboard: React.FC<AllocationDashboardProps> = ({
                 value="nis-desc"
                 checked={settings.sortMethod === 'nis-desc'}
                 onChange={() => onUpdateSettings({ ...settings, sortMethod: 'nis-desc' })}
-                className="text-slate-900 focus:ring-slate-900"
+                className="text-indigo-600 focus:ring-indigo-600"
               />
             </div>
             <span className="text-2xs font-semibold text-slate-600 bg-slate-100 border border-slate-200 rounded px-1.5 py-0.5 mt-1.5 inline-block w-fit">
@@ -491,8 +523,15 @@ export const AllocationDashboard: React.FC<AllocationDashboardProps> = ({
         </div>
 
         {/* Dedicated Panel: Konfigurasi Lanjutan Pembagian Berdasarkan Urutan Kelas */}
+        <AnimatePresence initial={false}>
         {settings.sortMethod === 'class-order' && (
-          <div className="bg-slate-50 border border-indigo-200/80 rounded-xl p-4 sm:p-5 space-y-4 animate-in fade-in duration-200">
+          <motion.div
+            initial={{ opacity: 0, y: 6 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -4 }}
+            transition={{ duration: 0.2 }}
+            className="bg-slate-50/80 border border-indigo-200/80 rounded-xl p-4 sm:p-5 space-y-4"
+          >
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-indigo-100">
               <div className="flex items-center gap-2.5">
                 <div className="w-8 h-8 rounded-lg bg-indigo-600 text-white flex items-center justify-center shrink-0">
@@ -557,11 +596,13 @@ export const AllocationDashboard: React.FC<AllocationDashboardProps> = ({
                   const isLast = idx === currentClassOrder.length - 1;
 
                   return (
-                    <div
+                    <motion.div
+                      layout
+                      transition={{ type: 'spring', stiffness: 420, damping: 32 }}
                       key={clsName}
-                      className="bg-white border border-slate-300 rounded-lg p-2 flex items-center gap-2 shadow-2xs hover:border-slate-400 transition-colors"
+                      className="bg-white border border-slate-300 rounded-lg p-2 flex items-center gap-2 shadow-2xs hover:border-indigo-300 transition-colors"
                     >
-                      <span className="w-5 h-5 rounded-full bg-slate-900 text-white font-mono font-bold text-2xs flex items-center justify-center shrink-0">
+                      <span className="w-5 h-5 rounded-full bg-indigo-600 text-white font-mono font-bold text-2xs flex items-center justify-center shrink-0">
                         {idx + 1}
                       </span>
                       <div className="pr-1">
@@ -582,7 +623,7 @@ export const AllocationDashboard: React.FC<AllocationDashboardProps> = ({
                           className={`p-1 rounded transition-colors ${
                             isFirst
                               ? 'text-slate-300 cursor-not-allowed'
-                              : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
+                              : 'text-slate-600 hover:bg-indigo-50 hover:text-indigo-700'
                           }`}
                           title="Pindahkan lebih awal"
                         >
@@ -595,14 +636,14 @@ export const AllocationDashboard: React.FC<AllocationDashboardProps> = ({
                           className={`p-1 rounded transition-colors ${
                             isLast
                               ? 'text-slate-300 cursor-not-allowed'
-                              : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
+                              : 'text-slate-600 hover:bg-indigo-50 hover:text-indigo-700'
                           }`}
                           title="Pindahkan lebih akhir"
                         >
                           <ChevronRight className="w-3.5 h-3.5" />
                         </button>
                       </div>
-                    </div>
+                    </motion.div>
                   );
                 })}
               </div>
@@ -762,8 +803,9 @@ export const AllocationDashboard: React.FC<AllocationDashboardProps> = ({
                 </div>
               </div>
             )}
-          </div>
+          </motion.div>
         )}
+        </AnimatePresence>
 
         {/* Additional Config Row */}
         <div className="pt-3 border-t border-slate-100 flex flex-wrap items-center gap-4 text-xs">
@@ -795,7 +837,7 @@ export const AllocationDashboard: React.FC<AllocationDashboardProps> = ({
       </div>
 
       {/* Visual Recharts Bar Chart: Perbandingan Kapasitas vs Siswa Teralokasi */}
-      <div className="bg-white border border-slate-200 rounded-lg p-5 space-y-4">
+      <div className="bg-white border border-slate-200/90 rounded-xl p-5 space-y-4 shadow-2xs">
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 pb-3 border-b border-slate-100">
           <div>
             <div className="flex items-center gap-2">
@@ -812,11 +854,11 @@ export const AllocationDashboard: React.FC<AllocationDashboardProps> = ({
           </div>
 
           <div className="flex items-center gap-3 text-xs">
-            <div className="px-2.5 py-1 bg-slate-50 border border-slate-200 rounded-md font-mono">
-              <span className="text-slate-500 text-2xs block">KETERISIAN TOTAL</span>
-              <strong className="text-slate-900">{avgOccupancy}%</strong>
+            <div className="px-2.5 py-1 bg-indigo-50/70 border border-indigo-200/80 rounded-lg font-mono">
+              <span className="text-indigo-700 text-2xs block">KETERISIAN TOTAL</span>
+              <strong className="text-indigo-950">{avgOccupancy}%</strong>
             </div>
-            <div className="px-2.5 py-1 bg-slate-50 border border-slate-200 rounded-md font-mono">
+            <div className="px-2.5 py-1 bg-slate-50 border border-slate-200 rounded-lg font-mono">
               <span className="text-slate-500 text-2xs block">RUANG PENUH</span>
               <strong className="text-slate-900">{fullRooms} / {rooms.length} Ruang</strong>
             </div>
@@ -857,22 +899,25 @@ export const AllocationDashboard: React.FC<AllocationDashboardProps> = ({
                   dataKey="kapasitas"
                   name="Kapasitas Kursi (Aturan)"
                   fill="#94a3b8"
-                  radius={[4, 4, 0, 0]}
+                  radius={[6, 6, 0, 0]}
                   maxBarSize={40}
+                  animationDuration={550}
                 />
                 <Bar
                   dataKey="teralokasi"
                   name="Siswa Teralokasi (Terisi)"
-                  fill="#0f172a"
-                  radius={[4, 4, 0, 0]}
+                  fill="#4f46e5"
+                  radius={[6, 6, 0, 0]}
                   maxBarSize={40}
+                  animationDuration={650}
                 />
                 <Bar
                   dataKey="kosong"
                   name="Sisa Kursi Kosong"
-                  fill="#e2e8f0"
-                  radius={[4, 4, 0, 0]}
+                  fill="#cbd5e1"
+                  radius={[6, 6, 0, 0]}
                   maxBarSize={40}
+                  animationDuration={750}
                 />
               </BarChart>
             </ResponsiveContainer>
@@ -930,13 +975,13 @@ export const AllocationDashboard: React.FC<AllocationDashboardProps> = ({
             return (
               <div
                 key={rb.room.id}
-                className="bg-white border border-slate-200 rounded-lg p-4 flex flex-col justify-between hover:border-slate-300 transition-colors"
+                className="interactive-card bg-white border border-slate-200/90 rounded-xl p-4 flex flex-col justify-between hover:border-indigo-200/80 shadow-2xs"
               >
                 <div>
                   <div className="flex items-start justify-between gap-2">
                     <div>
                       <div className="flex items-center gap-2">
-                        <span className="font-mono text-xs font-bold px-1.5 py-0.5 bg-slate-100 border border-slate-200 rounded text-slate-800">
+                        <span className="font-mono text-xs font-bold px-2 py-0.5 bg-indigo-50 border border-indigo-200/80 rounded-md text-indigo-800">
                           {rb.room.code}
                         </span>
                         <h3 className="text-base font-bold text-slate-900">{rb.room.name}</h3>
@@ -954,11 +999,17 @@ export const AllocationDashboard: React.FC<AllocationDashboardProps> = ({
 
                   {/* Progress bar */}
                   <div className="mt-3 w-full bg-slate-100 rounded-full h-2 overflow-hidden">
-                    <div
-                      className={`h-full rounded-full transition-all duration-300 ${
-                        isFull ? 'bg-slate-900' : rb.allocatedCount > 0 ? 'bg-emerald-600' : 'bg-slate-300'
+                    <motion.div
+                      initial={{ width: 0 }}
+                      animate={{ width: `${Math.min(100, rb.occupancyRate)}%` }}
+                      transition={{ duration: 0.5, ease: [0.16, 1, 0.3, 1] }}
+                      className={`h-full rounded-full ${
+                        isFull
+                          ? 'bg-gradient-to-r from-indigo-600 to-blue-600'
+                          : rb.allocatedCount > 0
+                          ? 'bg-emerald-500'
+                          : 'bg-slate-300'
                       }`}
-                      style={{ width: `${Math.min(100, rb.occupancyRate)}%` }}
                     />
                   </div>
 

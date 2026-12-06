@@ -10,7 +10,7 @@ import { RulesAndPreviewMenu, PreviewDocType } from './components/RulesAndPrevie
 import { ExportCenter } from './components/ExportCenter';
 import { ParticipantCirculation } from './components/ParticipantCirculation';
 import { StudentSearchModal } from './components/StudentSearchModal';
-import { SettingsModal } from './components/SettingsModal';
+import { SettingsPage } from './components/SettingsPage';
 import { Student, Room, ExamSettings, ExamScheduleItem } from './types';
 import { defaultExamSettings, defaultRooms, sampleStudents, defaultExamSchedule } from './utils/sampleData';
 import { allocateStudentsToRooms } from './utils/allocator';
@@ -24,6 +24,7 @@ import {
 } from './utils/localDbClient';
 import { ensureTransparentStampDataUrl } from './utils/imageTransparency';
 import { Check } from 'lucide-react';
+import { AnimatePresence, motion, MotionConfig } from 'motion/react';
 
 export default function App() {
   // Load state from localStorage or initial defaults
@@ -76,7 +77,6 @@ export default function App() {
 
   const [selectedRoomId, setSelectedRoomId] = useState<string>(defaultRooms[0]?.id || '');
   const [isSearchOpen, setIsSearchOpen] = useState(false);
-  const [isSettingsOpen, setIsSettingsOpen] = useState(false);
   const [activeSearchStudent, setActiveSearchStudent] = useState<Student | null>(null);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [restoreRevision, setRestoreRevision] = useState<number>(0);
@@ -535,30 +535,48 @@ export default function App() {
   };
 
   return (
-    <div className="min-h-screen bg-slate-50 text-slate-900 flex flex-col font-['Plus_Jakarta_Sans',sans-serif]">
-      {/* Top Header Contract */}
-      <Header
-        settings={settings}
-        activeTab={activeTab}
-        setActiveTab={setActiveTab}
-        onOpenSearch={() => {
-          setActiveSearchStudent(null);
-          setIsSearchOpen(true);
-        }}
-        onOpenSettings={() => setIsSettingsOpen(true)}
-        isAllocated={summary.allocatedStudents > 0}
-      />
+    <MotionConfig reducedMotion="user">
+      <div className="min-h-screen app-canvas text-slate-900 flex flex-col lg:flex-row font-['Plus_Jakarta_Sans',sans-serif]">
+        {/* Left Sidebar Navigation */}
+        <Header
+          settings={settings}
+          activeTab={activeTab}
+          setActiveTab={setActiveTab}
+          onOpenSearch={() => {
+            setActiveSearchStudent(null);
+            setIsSearchOpen(true);
+          }}
+          isAllocated={summary.allocatedStudents > 0}
+        />
 
-      {/* Toast Notification */}
-      {toastMessage && (
-        <div className="fixed bottom-5 right-5 z-50 bg-slate-900 text-white text-xs px-4 py-2.5 rounded-lg shadow-lg flex items-center gap-2 border border-slate-700 animate-in fade-in slide-in-from-bottom-2 duration-200">
-          <Check className="w-4 h-4 text-emerald-400" />
-          <span>{toastMessage}</span>
-        </div>
-      )}
+        {/* Toast Notification */}
+        <AnimatePresence>
+          {toastMessage && (
+            <motion.div
+              initial={{ opacity: 0, y: 16, scale: 0.96 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={{ opacity: 0, y: 12, scale: 0.96 }}
+              transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
+              className="fixed bottom-5 right-5 z-50 bg-slate-900 text-white text-xs px-4 py-3 rounded-xl shadow-xl flex items-center gap-2.5 border border-slate-700/80 ring-1 ring-white/10"
+            >
+              <span className="w-5 h-5 rounded-full bg-emerald-500/20 flex items-center justify-center shrink-0">
+                <Check className="w-3.5 h-3.5 text-emerald-400" />
+              </span>
+              <span className="font-medium">{toastMessage}</span>
+            </motion.div>
+          )}
+        </AnimatePresence>
 
-      {/* Main Content Area */}
-      <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6">
+        {/* Main Content Area */}
+        <main className="flex-1 min-w-0 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6">
+          <AnimatePresence mode="wait">
+            <motion.div
+              key={activeTab}
+              initial={{ opacity: 0, y: 8 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -6 }}
+              transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
+            >
         {activeTab === 'dashboard' && (
           <AllocationDashboard
             students={students}
@@ -677,6 +695,24 @@ export default function App() {
             onOpenPrintPreview={handleOpenPrintPreview}
           />
         )}
+
+        {activeTab === 'settings' && (
+          <SettingsPage
+            settings={settings}
+            rooms={rooms}
+            students={students}
+            schedules={schedules}
+            onRestoreBackup={handleRestoreBackup}
+            onNotify={showToast}
+            onSave={(newSettings) => {
+              syncStoredDocumentsWithSettings(settings, newSettings);
+              setSettings(newSettings);
+              showToast('Pengaturan sekolah, pejabat & tanggal pengesahan berhasil disimpan dan disinkronkan!');
+            }}
+          />
+        )}
+          </motion.div>
+        </AnimatePresence>
       </main>
 
       {/* Student Quick Search & Card Modal */}
@@ -692,25 +728,7 @@ export default function App() {
         schedules={schedules}
         initialStudent={activeSearchStudent}
       />
-
-      {/* Settings Modal */}
-      <SettingsModal
-        isOpen={isSettingsOpen}
-        onClose={() => setIsSettingsOpen(false)}
-        settings={settings}
-        rooms={rooms}
-        students={students}
-        schedules={schedules}
-        onRestoreBackup={(data, sourceFormat) => {
-          handleRestoreBackup(data, sourceFormat);
-          setIsSettingsOpen(false);
-        }}
-        onSave={(newSettings) => {
-          syncStoredDocumentsWithSettings(settings, newSettings);
-          setSettings(newSettings);
-          showToast('Pengaturan sekolah, pejabat & tanggal pengesahan berhasil disimpan dan disinkronkan!');
-        }}
-      />
-    </div>
+      </div>
+    </MotionConfig>
   );
 }
