@@ -1,5 +1,5 @@
 import React, { useState, useMemo } from 'react';
-import { Search, Filter, Download, UserCheck, AlertCircle, Eye } from 'lucide-react';
+import { Search, Download, Eye, FolderOpen } from 'lucide-react';
 import { Student, Room, ExamSettings, ExamScheduleItem } from '../types';
 import { exportSingleStudentCardPdf } from '../utils/exportPdf';
 
@@ -9,6 +9,7 @@ interface StudentListTableProps {
   settings: ExamSettings;
   schedules?: ExamScheduleItem[];
   onViewStudentCard: (student: Student) => void;
+  onOpenDrivePhotoModal?: () => void;
 }
 
 export const StudentListTable: React.FC<StudentListTableProps> = ({
@@ -17,6 +18,7 @@ export const StudentListTable: React.FC<StudentListTableProps> = ({
   settings,
   schedules = [],
   onViewStudentCard,
+  onOpenDrivePhotoModal,
 }) => {
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedRoomFilter, setSelectedRoomFilter] = useState('ALL');
@@ -77,9 +79,22 @@ export const StudentListTable: React.FC<StudentListTableProps> = ({
             <strong className="text-slate-900">{settings.activityName || settings.examTitle}</strong> &middot; Tahun Ajaran <strong className="text-slate-900 font-mono">{settings.academicYear}</strong> &middot; Alokasi tempat duduk dan nomor peserta
           </p>
         </div>
-        <div className="text-xs text-slate-500 font-mono">
-          Menampilkan <span className="font-bold text-slate-900">{filteredStudents.length}</span> dari{' '}
-          <span className="font-bold text-slate-900">{students.length}</span> siswa
+        <div className="flex flex-wrap items-center gap-3">
+          {onOpenDrivePhotoModal && (
+            <button
+              type="button"
+              onClick={onOpenDrivePhotoModal}
+              className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-indigo-800 bg-indigo-50 hover:bg-indigo-100 border border-indigo-300 rounded-md transition-colors"
+              title="Upload foto siswa dari link Google Drive per kelas"
+            >
+              <FolderOpen className="w-3.5 h-3.5 text-indigo-600" />
+              <span>Upload Foto (Link Drive)</span>
+            </button>
+          )}
+          <div className="text-xs text-slate-500 font-mono">
+            Menampilkan <span className="font-bold text-slate-900">{filteredStudents.length}</span> dari{' '}
+            <span className="font-bold text-slate-900">{students.length}</span> siswa
+          </div>
         </div>
       </div>
 

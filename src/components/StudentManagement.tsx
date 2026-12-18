@@ -21,7 +21,8 @@ import { ExamSettings, Student } from '../types';
 import { exportStudentTemplateExcel, parseStudentsFromExcel } from '../utils/exportExcel';
 import { StudentDrivePhotoModal } from './StudentDrivePhotoModal';
 import {
-  downloadDriveImageAsDataUrl,
+  downloadDriveImageAuto,
+  DriveAccessError,
   extractDriveFileId,
   getDriveAccessToken,
   resizeImageBlobToPassportDataUrl,
@@ -146,11 +147,18 @@ export const StudentManagement: React.FC<StudentManagementProps> = ({
     setSinglePhotoError(null);
     try {
       let token = getDriveAccessToken();
-      if (!token) {
-        const authRes = await signInWithGoogleDrive();
-        token = authRes.accessToken;
+      let dataUrl: string;
+      try {
+        dataUrl = await downloadDriveImageAuto(fileId, token);
+      } catch (err) {
+        if (err instanceof DriveAccessError && err.requiresAuth && !token) {
+          const authRes = await signInWithGoogleDrive();
+          token = authRes.accessToken;
+          dataUrl = await downloadDriveImageAuto(fileId, token);
+        } else {
+          throw err;
+        }
       }
-      const dataUrl = await downloadDriveImageAsDataUrl(fileId, token);
       setFormPhotoUrl(dataUrl);
       setFormPhotoDriveLink('');
     } catch (err: unknown) {
@@ -273,10 +281,10 @@ export const StudentManagement: React.FC<StudentManagementProps> = ({
           <button
             onClick={() => setIsDrivePhotoModalOpen(true)}
             className="flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-indigo-800 bg-indigo-50 hover:bg-indigo-100 border border-indigo-300 rounded-md transition-colors"
-            title="Ambil & cocokkan pas foto siswa dari link folder Google Drive per kelas"
+            title="Upload & cocokkan pas foto siswa dari link Google Drive per kelas"
           >
             <FolderOpen className="w-3.5 h-3.5 text-indigo-600" />
-            <span>Foto Siswa (Link Drive)</span>
+            <span>Upload Foto (Link Drive)</span>
           </button>
 
           <button

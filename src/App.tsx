@@ -10,6 +10,7 @@ import { RulesAndPreviewMenu, PreviewDocType } from './components/RulesAndPrevie
 import { ExportCenter } from './components/ExportCenter';
 import { ParticipantCirculation } from './components/ParticipantCirculation';
 import { StudentSearchModal } from './components/StudentSearchModal';
+import { StudentDrivePhotoModal } from './components/StudentDrivePhotoModal';
 import { SettingsPage } from './components/SettingsPage';
 import { Student, Room, ExamSettings, ExamScheduleItem } from './types';
 import { defaultExamSettings, defaultRooms, sampleStudents, defaultExamSchedule } from './utils/sampleData';
@@ -77,6 +78,7 @@ export default function App() {
 
   const [selectedRoomId, setSelectedRoomId] = useState<string>(defaultRooms[0]?.id || '');
   const [isSearchOpen, setIsSearchOpen] = useState(false);
+  const [isDrivePhotoModalOpen, setIsDrivePhotoModalOpen] = useState(false);
   const [activeSearchStudent, setActiveSearchStudent] = useState<Student | null>(null);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [restoreRevision, setRestoreRevision] = useState<number>(0);
@@ -654,6 +656,7 @@ export default function App() {
             settings={settings}
             schedules={schedules}
             onViewStudentCard={handleViewStudentCard}
+            onOpenDrivePhotoModal={() => setIsDrivePhotoModalOpen(true)}
           />
         )}
 
@@ -758,6 +761,17 @@ export default function App() {
         settings={settings}
         schedules={schedules}
         initialStudent={activeSearchStudent}
+      />
+
+      {/* Shared Per-Class Google Drive Photo Modal */}
+      <StudentDrivePhotoModal
+        isOpen={isDrivePhotoModalOpen}
+        onClose={() => setIsDrivePhotoModalOpen(false)}
+        students={students}
+        settings={settings}
+        onUpdateSettings={setSettings}
+        onApplyStudentPhotos={handleApplyStudentPhotos}
+        onClearClassPhotos={handleClearClassPhotos}
       />
       </div>
     </MotionConfig>

@@ -452,6 +452,183 @@ async function startServer(): Promise<void> {
     }
   });
 
+  // =========================================================================
+  // PUBLIC GOOGLE DRIVE FOLDER & IMAGE PROXY (NO OAUTH NEEDED FOR PUBLIC LINKS)
+  // =========================================================================
+  const DRIVE_ID_REGEX = /^[a-zA-Z0-9_-]{10,120}$/;
+
+  const decodeHtmlEntities = (raw: string): string =>
+    raw
+      .replace(/&amp;/g, '&')
+      .replace(/&lt;/g, '<')
+      .replace(/&gt;/g, '>')
+      .replace(/&quot;/g, '"')
+      .replace(/&#39;/g, "'")
+      .replace(/&#x27;/g, "'")
+      .replace(/&#(\d+);/g, (_m, dec) => String.fromCharCode(Number(dec)));
+
+  const inferImageMimeFromName = (name: string): string => {
+    const lower = name.toLowerCase();
+    if (lower.endsWith('.png')) return 'image/png';
+    if (lower.endsWith('.webp')) return 'image/webp';
+    if (lower.endsWith('.gif')) return 'image/gif';
+    if (lower.endsWith('.bmp')) return 'image/bmp';
+    return 'image/jpeg';
+  };
+
+  app.get('/api/drive/public-folder/:folderId', async (req: Request, res: Response) => {
+    const folderId = typeof req.params.folderId === 'string' ? req.params.folderId.trim() : '';
+    if (!DRIVE_ID_REGEX.test(folderId)) {
+      res.status(400).json({ ok: false, error: 'ID folder Google Drive tidak valid.' });
+      return;
+    }
+
+    try {
+      const targetUrl = `https://drive.google.com/embeddedfolderview?id=${encodeURIComponent(folderId)}#list`;
+      const upstream = await fetch(targetUrl, {
+        headers: {
+          'User-Agent':
+            'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
+          Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+          'Accept-Language': 'id-ID,id;q=0.9,en;q=0.8',
+        },
+        redirect: 'follow',
+      });
+
+      if (upstream.url.includes('accounts.google.com') || upstream.status === 401 || upstream.status === 403) {
+        res.status(403).json({
+          ok: false,
+          requiresAuth: true,
+          error:
+            'Folder Google Drive ini bersifat pribadi/terbatas. Ubah berbagi link menjadi "Siapa saja yang memiliki link" atau hubungkan akun Google Drive Anda.',
+        });
+        return;
+      }
+
+      if (!upstream.ok) {
+        res.status(upstream.status).json({
+          ok: false,
+          error: `Gagal membaca folder publik Google Drive (HTTP ${upstream.status}).`,
+        });
+        return;
+      }
+
+      const html = await upstream.text();
+      if (html.includes('accounts.google.com/ServiceLogin') && !html.includes('flip-entry')) {
+        res.status(403).json({
+          ok: false,
+          requiresAuth: true,
+          error:
+            'Folder Google Drive memerlukan izin akses. Setel folder ke "Siapa saja yang memiliki link" atau klik "Sign in with Google".',
+        });
+        return;
+      }
+
+      const files: { id: string; name: string; mimeType: string }[] = [];
+      const seenIds = new Set<string>();
+
+      // Parse flip-entry cards in Google Drive embeddedfolderview
+      const entryRegex = /<div[^>]+id="entry-([a-zA-Z0-9_-]{10,})"[^>]*>([\s\S]*?)(?=<div[^>]+id="entry-|<\/body>|$)/g;
+      let match: RegExpExecArray | null;
+      while ((match = entryRegex.exec(html)) !== null) {
+        const fileId = match[1];
+        const block = match[2];
+        // Skip subfolders
+        if (/\/folders\//.test(block)) continue;
+
+        const titleMatch = block.match(/class="flip-entry-title"[^>]*>([\s\S]*?)<\/div>/i);
+        const rawName = titleMatch ? decodeHtmlEntities(titleMatch[1].replace(/<[^>]+>/g, '').trim()) : '';
+        if (!rawName || seenIds.has(fileId)) continue;
+
+        const isImageExt = /\.(jpe?g|png|webp|gif|bmp|heic)$/i.test(rawName);
+        const hasThumb = /flip-entry-thumb|lh3\.googleusercontent\.com/i.test(block);
+        if (isImageExt || hasThumb) {
+          seenIds.add(fileId);
+          files.push({
+            id: fileId,
+            name: rawName,
+            mimeType: inferImageMimeFromName(rawName),
+          });
+        }
+      }
+
+      // Fallback regex if Google markup structure omits flip-entry id wrapper
+      if (files.length === 0) {
+        const linkRegex = /href="https:\/\/drive\.google\.com\/file\/d\/([a-zA-Z0-9_-]{10,})\/[^"]*"[\s\S]{0,400}?class="flip-entry-title"[^>]*>([^<]+)</g;
+        let lm: RegExpExecArray | null;
+        while ((lm = linkRegex.exec(html)) !== null) {
+          const fileId = lm[1];
+          const rawName = decodeHtmlEntities(lm[2].trim());
+          if (!rawName || seenIds.has(fileId)) continue;
+          if (/\.(jpe?g|png|webp|gif|bmp)$/i.test(rawName)) {
+            seenIds.add(fileId);
+            files.push({
+              id: fileId,
+              name: rawName,
+              mimeType: inferImageMimeFromName(rawName),
+            });
+          }
+        }
+      }
+
+      res.json({ ok: true, files });
+    } catch (err) {
+      res.status(500).json({
+        ok: false,
+        error: err instanceof Error ? err.message : 'Gagal membaca folder publik Google Drive.',
+      });
+    }
+  });
+
+  app.get('/api/drive/public-file/:fileId', async (req: Request, res: Response) => {
+    const fileId = typeof req.params.fileId === 'string' ? req.params.fileId.trim() : '';
+    if (!DRIVE_ID_REGEX.test(fileId)) {
+      res.status(400).json({ ok: false, error: 'ID file Google Drive tidak valid.' });
+      return;
+    }
+
+    const candidates = [
+      `https://drive.google.com/uc?export=download&id=${encodeURIComponent(fileId)}`,
+      `https://lh3.googleusercontent.com/d/${encodeURIComponent(fileId)}=w800`,
+    ];
+
+    try {
+      for (const url of candidates) {
+        const upstream = await fetch(url, {
+          headers: {
+            'User-Agent':
+              'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
+          },
+          redirect: 'follow',
+        });
+
+        if (!upstream.ok) continue;
+        const contentType = (upstream.headers.get('content-type') || '').toLowerCase();
+        if (!contentType.startsWith('image/')) continue;
+
+        const arrayBuf = await upstream.arrayBuffer();
+        if (arrayBuf.byteLength === 0 || arrayBuf.byteLength > 10 * 1024 * 1024) continue;
+
+        res.setHeader('Content-Type', contentType.split(';')[0] || 'image/jpeg');
+        res.setHeader('Cache-Control', 'public, max-age=3600');
+        res.send(Buffer.from(arrayBuf));
+        return;
+      }
+
+      res.status(403).json({
+        ok: false,
+        requiresAuth: true,
+        error:
+          'File foto Google Drive tidak dapat diunduh langsung (mungkin bersifat pribadi). Pastikan izin berbagi "Siapa saja yang memiliki link" atau login dengan akun Google.',
+      });
+    } catch (err) {
+      res.status(500).json({
+        ok: false,
+        error: err instanceof Error ? err.message : 'Gagal mengunduh file Google Drive.',
+      });
+    }
+  });
+
   if (process.env.NODE_ENV === 'production') {
     const distDir = path.resolve(WORKSPACE_ROOT, 'dist');
     app.use(express.static(distDir));

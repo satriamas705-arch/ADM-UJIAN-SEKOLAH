@@ -115,6 +115,15 @@ export interface DriveImageFile {
   mimeType: string;
 }
 
+export class DriveAccessError extends Error {
+  requiresAuth: boolean;
+  constructor(message: string, requiresAuth = false) {
+    super(message);
+    this.name = 'DriveAccessError';
+    this.requiresAuth = requiresAuth;
+  }
+}
+
 export async function listImageFilesInDriveFolder(
   folderId: string,
   accessToken: string
@@ -143,14 +152,17 @@ export async function listImageFilesInDriveFolder(
 
     if (res.status === 401) {
       cachedAccessToken = null;
-      throw new Error('Sesi Google Drive telah berakhir. Silakan hubungkan kembali akun Google Anda.');
+      throw new DriveAccessError(
+        'Sesi Google Drive telah berakhir. Silakan hubungkan kembali akun Google Anda.',
+        true
+      );
     }
     if (!res.ok) {
       const errBody = await res.json().catch(() => ({}));
       const apiMsg =
         (errBody as { error?: { message?: string } })?.error?.message ||
         `HTTP ${res.status}`;
-      throw new Error(`Gagal mengakses folder Google Drive: ${apiMsg}`);
+      throw new DriveAccessError(`Gagal mengakses folder Google Drive: ${apiMsg}`, res.status === 403);
     }
 
     const data = (await res.json()) as {
@@ -164,6 +176,39 @@ export async function listImageFilesInDriveFolder(
   } while (pageToken);
 
   return allFiles;
+}
+
+export async function listImageFilesInPublicDriveFolder(
+  folderId: string
+): Promise<DriveImageFile[]> {
+  const res = await fetch(`/api/drive/public-folder/${encodeURIComponent(folderId)}`);
+  const data = (await res.json().catch(() => ({}))) as {
+    ok?: boolean;
+    requiresAuth?: boolean;
+    error?: string;
+    files?: DriveImageFile[];
+  };
+
+  if (!res.ok || !data.ok) {
+    throw new DriveAccessError(
+      data.error || `Gagal mengakses folder Google Drive publik (HTTP ${res.status}).`,
+      Boolean(data.requiresAuth)
+    );
+  }
+
+  return Array.isArray(data.files) ? data.files : [];
+}
+
+export async function listImageFilesInDriveFolderAuto(
+  folderId: string,
+  accessToken: string | null
+): Promise<{ files: DriveImageFile[]; source: 'oauth' | 'public' }> {
+  if (accessToken) {
+    const files = await listImageFilesInDriveFolder(folderId, accessToken);
+    return { files, source: 'oauth' };
+  }
+  const files = await listImageFilesInPublicDriveFolder(folderId);
+  return { files, source: 'public' };
 }
 
 /**
@@ -242,14 +287,40 @@ export async function downloadDriveImageAsDataUrl(
 
   if (res.status === 401) {
     cachedAccessToken = null;
-    throw new Error('Sesi Google Drive telah berakhir. Silakan login ulang.');
+    throw new DriveAccessError('Sesi Google Drive telah berakhir. Silakan login ulang.', true);
   }
   if (!res.ok) {
-    throw new Error(`Gagal mengunduh foto (HTTP ${res.status}).`);
+    throw new DriveAccessError(`Gagal mengunduh foto (HTTP ${res.status}).`, res.status === 403);
   }
 
   const blob = await res.blob();
   return resizeImageBlobToPassportDataUrl(blob);
+}
+
+export async function downloadPublicDriveImageAsDataUrl(fileId: string): Promise<string> {
+  const res = await fetch(`/api/drive/public-file/${encodeURIComponent(fileId)}`);
+  if (!res.ok) {
+    const errBody = (await res.json().catch(() => ({}))) as {
+      error?: string;
+      requiresAuth?: boolean;
+    };
+    throw new DriveAccessError(
+      errBody.error || `Gagal mengunduh foto publik Google Drive (HTTP ${res.status}).`,
+      Boolean(errBody.requiresAuth)
+    );
+  }
+  const blob = await res.blob();
+  return resizeImageBlobToPassportDataUrl(blob);
+}
+
+export async function downloadDriveImageAuto(
+  fileId: string,
+  accessToken: string | null
+): Promise<string> {
+  if (accessToken) {
+    return downloadDriveImageAsDataUrl(fileId, accessToken);
+  }
+  return downloadPublicDriveImageAsDataUrl(fileId);
 }
 
 // ============================================================
@@ -260,7 +331,7 @@ export interface DrivePhotoMatchItem {
   file: DriveImageFile;
   dataUrl: string;
   matchedStudentId: string | null;
-  matchReason: 'nis' | 'nisn' | 'name' | 'order' | 'unmatched';
+  matchReason: 'nis' | 'nisn' | 'attendance' | 'name' | 'order' | 'unmatched';
   selected: boolean;
 }
 
@@ -382,18 +453,31 @@ export function matchDriveFilesToClassStudents(
     };
   });
 
-  // 5. Optional numbered index match (e.g., "01.jpg", "1.png") for still-unmatched items
+  // 5. Match by class attendanceNo (No. Absen di kelas, e.g., "01.jpg", "absen-5.png") or positional order
   results.forEach((item) => {
     if (item.matchedStudentId) return;
-    const numOnly = item.file.name.replace(/\.[^.]+$/, '').trim().match(/^0*(\d{1,2})$/);
+    const baseName = item.file.name.replace(/\.[^.]+$/, '').trim();
+    const numOnly = baseName.match(/^(?:absen[-_\s]*|no[-_\s]*)?0*(\d{1,2})(?:[-_\s].*)?$/i);
     if (numOnly) {
-      const idx = Number(numOnly[1]) - 1;
-      const candidate = classStudents[idx];
-      if (candidate && !usedStudentIds.has(candidate.id)) {
-        usedStudentIds.add(candidate.id);
-        item.matchedStudentId = candidate.id;
-        item.matchReason = 'order';
-        item.selected = true;
+      const targetNo = Number(numOnly[1]);
+      if (targetNo > 0) {
+        const absenCandidate = classStudents.find(
+          (st) => st.attendanceNo === targetNo && !usedStudentIds.has(st.id)
+        );
+        if (absenCandidate) {
+          usedStudentIds.add(absenCandidate.id);
+          item.matchedStudentId = absenCandidate.id;
+          item.matchReason = 'attendance';
+          item.selected = true;
+          return;
+        }
+        const orderCandidate = classStudents[targetNo - 1];
+        if (orderCandidate && !usedStudentIds.has(orderCandidate.id)) {
+          usedStudentIds.add(orderCandidate.id);
+          item.matchedStudentId = orderCandidate.id;
+          item.matchReason = 'order';
+          item.selected = true;
+        }
       }
     }
   });
