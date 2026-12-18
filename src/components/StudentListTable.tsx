@@ -37,9 +37,14 @@ export const StudentListTable: React.FC<StudentListTableProps> = ({
       if (searchTerm) {
         const query = searchTerm.toLowerCase();
         const matchesNis = s.nis.toLowerCase().includes(query);
+        const matchesNisn = s.nisn?.toLowerCase().includes(query);
         const matchesName = s.name.toLowerCase().includes(query);
         const matchesParticipant = s.participantNo?.toLowerCase().includes(query);
-        if (!matchesNis && !matchesName && !matchesParticipant) return false;
+        const matchesManual = s.manualParticipantNo?.toLowerCase().includes(query);
+        const matchesAbsen = s.attendanceNo ? String(s.attendanceNo) === query.trim() : false;
+        if (!matchesNis && !matchesNisn && !matchesName && !matchesParticipant && !matchesManual && !matchesAbsen) {
+          return false;
+        }
       }
 
       // Room filter
@@ -153,6 +158,7 @@ export const StudentListTable: React.FC<StudentListTableProps> = ({
                 <th className="py-2.5 px-3">Nama Siswa</th>
                 <th className="py-2.5 px-3 w-12 text-center">L/P</th>
                 <th className="py-2.5 px-3">Kelas</th>
+                <th className="py-2.5 px-3 w-16 text-center">Absen</th>
                 <th className="py-2.5 px-3">Ruang Ujian</th>
                 <th className="py-2.5 px-3 text-center">No. Meja</th>
                 <th className="py-2.5 px-3 text-center w-20">Aksi</th>
@@ -161,7 +167,7 @@ export const StudentListTable: React.FC<StudentListTableProps> = ({
             <tbody className="divide-y divide-slate-100">
               {filteredStudents.length === 0 ? (
                 <tr>
-                  <td colSpan={9} className="py-10 text-center text-slate-500">
+                  <td colSpan={10} className="py-10 text-center text-slate-500">
                     Tidak ditemukan data siswa yang sesuai filter.
                   </td>
                 </tr>
@@ -177,7 +183,24 @@ export const StudentListTable: React.FC<StudentListTableProps> = ({
 
                     <td className="py-2 px-3 font-mono font-semibold text-slate-900 whitespace-nowrap">
                       {student.participantNo ? (
-                        <span className="text-slate-900">{student.participantNo}</span>
+                        <div className="flex items-center gap-1.5">
+                          <span className="text-slate-900">{student.participantNo}</span>
+                          {student.manualParticipantNo && (
+                            <span
+                              className="text-3xs font-sans font-bold uppercase px-1 py-0.5 rounded bg-indigo-50 text-indigo-700 border border-indigo-200"
+                              title="Nomor ujian diisi manual"
+                            >
+                              Manual
+                            </span>
+                          )}
+                        </div>
+                      ) : student.manualParticipantNo ? (
+                        <div className="flex items-center gap-1.5">
+                          <span className="text-indigo-700">{student.manualParticipantNo}</span>
+                          <span className="text-3xs font-sans font-bold uppercase px-1 py-0.5 rounded bg-indigo-50 text-indigo-700 border border-indigo-200">
+                            Manual
+                          </span>
+                        </div>
                       ) : (
                         <span className="text-amber-600 font-sans text-2xs italic font-normal">
                           Belum Dialokasi
@@ -205,6 +228,10 @@ export const StudentListTable: React.FC<StudentListTableProps> = ({
 
                     <td className="py-2 px-3 text-slate-600 whitespace-nowrap">
                       {student.className}
+                    </td>
+
+                    <td className="py-2 px-3 text-center font-mono tabular-nums text-slate-700 whitespace-nowrap">
+                      {student.attendanceNo ? String(student.attendanceNo).padStart(2, '0') : '-'}
                     </td>
 
                     <td className="py-2 px-3 whitespace-nowrap">

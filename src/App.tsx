@@ -322,7 +322,7 @@ export default function App() {
       rooms,
       pattern,
       dayIndex,
-      settings.participantPrefix
+      settings
     );
     setStudents(rotated);
     showToast(`Sirkulasi rotasi untuk ${dayLabel} berhasil diterapkan ke alokasi ruang aktif!`);
@@ -405,6 +405,20 @@ export default function App() {
   const handleClearAllStudents = () => {
     setStudents([]);
     showToast('Semua data siswa telah dibersihkan.');
+  };
+
+  const handleAutoFillAttendance = () => {
+    const classCounters: Record<string, number> = {};
+    const updated = students.map((s) => {
+      const cls = s.className?.trim() || 'Tanpa Kelas';
+      classCounters[cls] = (classCounters[cls] || 0) + 1;
+      return {
+        ...s,
+        attendanceNo: classCounters[cls],
+      };
+    });
+    setStudents(updated);
+    showToast('Nomor absen di kelas (01..N) berhasil diisi otomatis untuk seluruh siswa.');
   };
 
   const handleApplyStudentPhotos = (
@@ -499,6 +513,21 @@ export default function App() {
     }
   };
 
+  const handleApplyUniformRoomCapacity = (capacity: number) => {
+    const cleanCap = Math.max(1, capacity);
+    const updatedRooms = rooms.map((r) => ({ ...r, capacity: cleanCap }));
+    setRooms(updatedRooms);
+    setSettings((prev) => ({ ...prev, defaultRoomCapacity: cleanCap }));
+    if (students.length > 0) {
+      const { allocatedStudents } = allocateStudentsToRooms(students, updatedRooms, {
+        ...settings,
+        defaultRoomCapacity: cleanCap,
+      });
+      setStudents(allocatedStudents);
+    }
+    showToast(`Kapasitas seluruh ${rooms.length} ruang disamakan menjadi ${cleanCap} kursi dan dialokasikan ulang.`);
+  };
+
   // Schedule CRUD
   const handleAddSchedule = (newSch: Omit<ExamScheduleItem, 'id'>) => {
     const item: ExamScheduleItem = {
@@ -586,6 +615,7 @@ export default function App() {
             onUpdateSettings={setSettings}
             onRunAllocation={handleRunAllocation}
             onResetAllocation={handleResetAllocation}
+            onApplyUniformRoomCapacity={handleApplyUniformRoomCapacity}
             onSelectRoomForSeating={handleSelectRoomForSeating}
             onNavigateTab={setActiveTab}
           />
@@ -637,6 +667,7 @@ export default function App() {
             onDeleteStudent={handleDeleteStudent}
             onImportStudents={handleImportStudents}
             onLoadSampleStudents={handleLoadSampleStudents}
+            onAutoFillAttendance={handleAutoFillAttendance}
             onClearAllStudents={handleClearAllStudents}
             onApplyStudentPhotos={handleApplyStudentPhotos}
             onClearClassPhotos={handleClearClassPhotos}

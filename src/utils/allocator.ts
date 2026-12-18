@@ -1,4 +1,5 @@
 import { Student, Room, ExamSettings, SortMethod, AllocationSummary } from '../types';
+import { formatParticipantNumber } from './participantNumber';
 
 /**
  * Natural comparison for NIS (works for numeric string like '240101' as well as alphanumeric)
@@ -20,7 +21,7 @@ export function sortStudentsByMethod(
   method: SortMethod,
   classOptions?: {
     customClassOrder?: string[];
-    classSortInside?: 'nis-asc' | 'name-asc';
+    classSortInside?: 'nis-asc' | 'attendance-asc' | 'name-asc';
   }
 ): Student[] {
   const cloned = [...students];
@@ -42,6 +43,13 @@ export function sortStudentsByMethod(
       for (const cls of Object.keys(classMap)) {
         if (sortInside === 'name-asc') {
           classMap[cls].sort((a, b) => a.name.localeCompare(b.name, 'id', { sensitivity: 'base' }));
+        } else if (sortInside === 'attendance-asc') {
+          classMap[cls].sort((a, b) => {
+            const absA = a.attendanceNo && a.attendanceNo > 0 ? a.attendanceNo : 99999;
+            const absB = b.attendanceNo && b.attendanceNo > 0 ? b.attendanceNo : 99999;
+            if (absA !== absB) return absA - absB;
+            return compareNis(a.nis, b.nis);
+          });
         } else {
           classMap[cls].sort((a, b) => compareNis(a.nis, b.nis));
         }
@@ -163,9 +171,9 @@ export function allocateStudentsToRooms(
     classSortInside: settings.classSortInside,
   });
 
-  const prefix = settings.participantPrefix || 'UJN';
   const allocatedStudents: Student[] = [];
   let studentIdx = 0;
+  let globalIndexCounter = 0;
 
   const roomBreakdowns: AllocationSummary['roomBreakdowns'] = [];
 
@@ -197,7 +205,7 @@ export function allocateStudentsToRooms(
   // Handle allocation
   for (let rIdx = 0; rIdx < rooms.length; rIdx++) {
     const room = rooms[rIdx];
-    const roomStudents: Student[] = [];
+    const pickedStudents: Student[] = [];
     const capacity = Math.max(1, room.capacity);
     const maxSeatsForRoom = roomTargetCounts[rIdx] ?? capacity;
 
@@ -208,29 +216,61 @@ export function allocateStudentsToRooms(
       if (
         settings.sortMethod === 'class-order' &&
         settings.classFillPolicy === 'separate-room' &&
-        roomStudents.length > 0 &&
+        pickedStudents.length > 0 &&
         rIdx < rooms.length - 1 &&
-        student.className !== roomStudents[0].className
+        student.className !== pickedStudents[0].className
       ) {
         // Stop filling current room, move to next room for next class
         break;
       }
 
-      const seatNoFormatted = String(seat).padStart(2, '0');
-      const participantNo = `${prefix}-${room.code}-${seatNoFormatted}`;
+      pickedStudents.push(student);
+      studentIdx++;
+    }
+
+    // Optional gender grouping within room (L before P)
+    const orderedForRoom = settings.sortGenderWithinRoom
+      ? [
+          ...pickedStudents.filter((s) => s.gender === 'L'),
+          ...pickedStudents.filter((s) => s.gender !== 'L'),
+        ]
+      : pickedStudents;
+
+    const cols = Math.max(1, room.columns || 4);
+    const isZigzag = settings.seatOrderMode === 'zigzag' && cols > 1;
+    const roomStudents: Student[] = [];
+
+    orderedForRoom.forEach((student, idxInRoom) => {
+      let seatNumber = idxInRoom + 1;
+      if (isZigzag) {
+        const row = Math.floor(idxInRoom / cols);
+        const posInRow = idxInRoom % cols;
+        const rowCap = Math.min(cols, Math.max(1, orderedForRoom.length - row * cols));
+        if (row % 2 === 1) {
+          seatNumber = row * cols + (rowCap - 1 - posInRow) + 1;
+        }
+      }
+
+      globalIndexCounter++;
+      const participantNo = formatParticipantNumber({
+        student,
+        roomCode: room.code,
+        seatNumber,
+        globalIndex: globalIndexCounter,
+        settings,
+      });
 
       const updatedStudent: Student = {
         ...student,
         roomId: room.id,
         roomName: room.name,
-        seatNumber: seat,
+        seatNumber,
         participantNo,
       };
 
       roomStudents.push(updatedStudent);
       allocatedStudents.push(updatedStudent);
-      studentIdx++;
-    }
+    });
 
     // NIS min & max for room summary
     const roomNisList = roomStudents.map((s) => s.nis).sort(compareNis);

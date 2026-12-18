@@ -254,7 +254,7 @@ export const ParticipantCirculation: React.FC<ParticipantCirculationProps> = ({
       rooms,
       matrix.classes,
       draftQuotaMap,
-      settings.participantPrefix,
+      settings,
       matrixSeatStyle
     );
     const allocatedNow = updatedStudents.filter((s) => Boolean(s.roomId)).length;
@@ -279,7 +279,7 @@ export const ParticipantCirculation: React.FC<ParticipantCirculationProps> = ({
       rooms,
       studentId,
       targetRoomId,
-      settings.participantPrefix
+      settings
     );
     onUpdateStudents(updated, `${st.name} berhasil dipindahkan ke ${targetRoom.name}.`);
   };
@@ -342,7 +342,7 @@ export const ParticipantCirculation: React.FC<ParticipantCirculationProps> = ({
         rooms,
         ov.targetToSource,
         ov.seatShift,
-        settings.participantPrefix
+        settings
       );
       onUpdateStudents(
         updated,
@@ -730,6 +730,7 @@ export const ParticipantCirculation: React.FC<ParticipantCirculationProps> = ({
                     className="px-2.5 py-1 text-xs font-medium bg-white border border-slate-300 rounded-md focus:border-slate-900 focus:outline-none"
                   >
                     <option value="interleave-class">Silang Antar Kelas (Selingan Rombel)</option>
+                    <option value="by-class-attendance">Urut per Kelas (No. Absen 01-N)</option>
                     <option value="by-class-nis">Urut per Kelas (NIS Terkecil)</option>
                     <option value="by-class-name">Urut per Kelas (Abjad Nama A-Z)</option>
                   </select>

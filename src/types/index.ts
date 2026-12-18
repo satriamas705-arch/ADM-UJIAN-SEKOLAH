@@ -2,9 +2,12 @@ export interface Student {
   id: string;
   nis: string;
   nisn?: string;
+  attendanceNo?: number;
   name: string;
   className: string;
   gender: 'L' | 'P';
+  // Optional manual exam / participant number override
+  manualParticipantNo?: string;
   // Allocation results
   roomId?: string;
   roomName?: string;
@@ -41,6 +44,16 @@ export interface ExamScheduleItem {
 
 export type SortMethod = 'class-order' | 'nis-cross-class' | 'nis-asc' | 'nis-desc' | 'nis-odd-even';
 
+export type ParticipantNumberFormatPreset =
+  | 'prefix-room-seat'
+  | 'prefix-seq'
+  | 'prefix-year-room-seat'
+  | 'class-absen'
+  | 'nis-based'
+  | 'custom';
+
+export type SeatOrderMode = 'normal' | 'zigzag';
+
 export interface DailyRoomInvigilatorAssignment {
   invigilator1: string;
   invigilator1Nip?: string;
@@ -62,13 +75,17 @@ export interface ExamSettings {
   logoLeftPemda: string;
   logoRightSchool: string;
 
-  // Ujian Info
+  // Info Ujian & Format Nomor Peserta
   examTitle: string;
   activityName: string;
   academicYear: string;
   examDate: string;
   examSession: string;
   participantPrefix: string;
+  participantFormatPreset?: ParticipantNumberFormatPreset;
+  participantCustomPattern?: string;
+  participantNumberDigits?: 2 | 3 | 4;
+  preserveManualParticipantNo?: boolean;
   sortMethod: SortMethod;
 
   // Pejabat Penandatangan, Tempat & Tanggal Dokumen
@@ -87,6 +104,8 @@ export interface ExamSettings {
   targetRoomCount?: number;
   maxRoomsAllowed?: number;
   roomDistributionMode?: 'fill-first' | 'even-distribution';
+  seatOrderMode?: SeatOrderMode;
+  sortGenderWithinRoom?: boolean;
   invigilatorsPerRoom?: number;
 
   // Daftar Pengawas Per Hari Per Ruang (legacy / fallback, key: `${roomId}::${dayKey}`)
@@ -98,7 +117,7 @@ export interface ExamSettings {
 
   // Konfigurasi Pembagian Berdasarkan Urutan Kelas
   customClassOrder?: string[];
-  classSortInside?: 'nis-asc' | 'name-asc';
+  classSortInside?: 'nis-asc' | 'attendance-asc' | 'name-asc';
   classFillPolicy?: 'continuous' | 'separate-room';
 
   // Warna Kartu Meja Tiap Kelas (key: className, value: color preset id)

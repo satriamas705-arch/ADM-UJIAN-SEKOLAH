@@ -1548,13 +1548,14 @@ export const RulesAndPreviewMenu: React.FC<RulesAndPreviewMenuProps> = ({
                           onChange={(e) =>
                             setFormData({
                               ...formData,
-                              classSortInside: e.target.value as 'nis-asc' | 'name-asc',
+                              classSortInside: e.target.value as 'nis-asc' | 'attendance-asc' | 'name-asc',
                             })
                           }
                           className="w-full px-2.5 py-1.5 text-xs bg-white border border-slate-300 rounded-md focus:border-slate-900 focus:outline-none"
                         >
+                          <option value="attendance-asc">Nomor Absen di Kelas (01 - N)</option>
                           <option value="nis-asc">Nomor Induk Siswa (NIS Naik)</option>
-                          <option value="name-asc">Nama Lengkap Siswa (A - Z Sesuai Absen)</option>
+                          <option value="name-asc">Nama Lengkap Siswa (A - Z)</option>
                         </select>
                       </div>
 

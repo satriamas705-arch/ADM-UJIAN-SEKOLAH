@@ -23,9 +23,18 @@ import {
   Shuffle,
   GraduationCap,
   Check,
+  SlidersHorizontal,
+  Hash,
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
-import { Student, Room, ExamSettings, SortMethod, AllocationSummary } from '../types';
+import {
+  Student,
+  Room,
+  ExamSettings,
+  SortMethod,
+  AllocationSummary,
+  ParticipantNumberFormatPreset,
+} from '../types';
 import { AppTab } from './Header';
 import {
   exportAttendancePdfForRoom,
@@ -33,6 +42,11 @@ import {
   exportRoomParticipantsPdf,
 } from '../utils/exportPdf';
 import { allocateStudentsToRooms } from '../utils/allocator';
+import {
+  PARTICIPANT_FORMAT_PRESETS,
+  PARTICIPANT_PATTERN_TOKENS,
+  formatParticipantNumber,
+} from '../utils/participantNumber';
 import {
   ResponsiveContainer,
   BarChart,
@@ -53,6 +67,7 @@ interface AllocationDashboardProps {
   onUpdateSettings: (newSettings: ExamSettings) => void;
   onRunAllocation: () => void;
   onResetAllocation: () => void;
+  onApplyUniformRoomCapacity?: (capacity: number) => void;
   onSelectRoomForSeating: (roomId: string) => void;
   onNavigateTab: (tab: AppTab) => void;
 }
@@ -65,6 +80,7 @@ export const AllocationDashboard: React.FC<AllocationDashboardProps> = ({
   onUpdateSettings,
   onRunAllocation,
   onResetAllocation,
+  onApplyUniformRoomCapacity,
   onSelectRoomForSeating,
   onNavigateTab,
 }) => {
@@ -661,6 +677,24 @@ export const AllocationDashboard: React.FC<AllocationDashboardProps> = ({
                     <input
                       type="radio"
                       name="classSortInside"
+                      checked={settings.classSortInside === 'attendance-asc'}
+                      onChange={() =>
+                        onUpdateSettings({ ...settings, classSortInside: 'attendance-asc' })
+                      }
+                      className="text-slate-900 focus:ring-slate-900"
+                    />
+                    <div>
+                      <span className="font-semibold text-slate-800">Nomor Absen di Kelas (01 &rarr; N)</span>
+                      <span className="text-2xs text-slate-500 block">
+                        Sesuai nomor urut absensi di kelas masing-masing.
+                      </span>
+                    </div>
+                  </label>
+
+                  <label className="flex items-center gap-2 cursor-pointer text-xs pt-1 border-t border-slate-100">
+                    <input
+                      type="radio"
+                      name="classSortInside"
                       checked={(settings.classSortInside || 'nis-asc') === 'nis-asc'}
                       onChange={() =>
                         onUpdateSettings({ ...settings, classSortInside: 'nis-asc' })
@@ -688,7 +722,7 @@ export const AllocationDashboard: React.FC<AllocationDashboardProps> = ({
                     <div>
                       <span className="font-semibold text-slate-800">Nama Lengkap Siswa (A &rarr; Z)</span>
                       <span className="text-2xs text-slate-500 block">
-                        Sesuai buku presensi / absen kelas: diurutkan berdasarkan abjad nama siswa.
+                        Diurutkan berdasarkan abjad nama lengkap siswa.
                       </span>
                     </div>
                   </label>
@@ -807,31 +841,333 @@ export const AllocationDashboard: React.FC<AllocationDashboardProps> = ({
         )}
         </AnimatePresence>
 
-        {/* Additional Config Row */}
-        <div className="pt-3 border-t border-slate-100 flex flex-wrap items-center gap-4 text-xs">
+        {/* Global Room Allocation & Seating Configuration */}
+        <div className="pt-4 border-t border-slate-200 space-y-4">
           <div className="flex items-center gap-2">
-            <label className="font-semibold text-slate-700">Format No. Peserta:</label>
-            <input
-              type="text"
-              value={settings.participantPrefix}
-              onChange={(e) =>
-                onUpdateSettings({ ...settings, participantPrefix: e.target.value.toUpperCase() })
-              }
-              placeholder="UJN"
-              className="w-20 px-2 py-1 font-mono text-xs border border-slate-300 rounded focus:border-slate-900 focus:outline-none uppercase"
-            />
-            <span className="text-slate-500 font-mono">
-              Contoh: {settings.participantPrefix || 'UJN'}-R01-01
-            </span>
+            <SlidersHorizontal className="w-4 h-4 text-indigo-600" />
+            <h3 className="text-xs sm:text-sm font-bold text-slate-900">
+              Konfigurasi Penempatan Ruang &amp; Kursi
+            </h3>
           </div>
 
-          <div className="flex items-center gap-2 text-slate-500 ml-auto">
-            <ShieldCheck className="w-4 h-4 text-emerald-600" />
-            <span>
-              {settings.sortMethod === 'class-order'
-                ? 'Pembagian ruang mengikuti urutan kelas yang Anda tetapkan.'
-                : 'Penomoran kursi dijamin unik tanpa nomor ganda.'}
-            </span>
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-3.5 text-xs">
+            {/* Strategi Distribusi Ruangan */}
+            <div className="bg-slate-50/80 border border-slate-200 rounded-xl p-3.5 space-y-2">
+              <span className="block font-bold text-slate-800">
+                Strategi Distribusi Ruangan
+              </span>
+              <div className="space-y-1.5">
+                <label className="flex items-start gap-2 cursor-pointer">
+                  <input
+                    type="radio"
+                    name="dashboardRoomDist"
+                    checked={(settings.roomDistributionMode || 'fill-first') === 'fill-first'}
+                    onChange={() =>
+                      onUpdateSettings({ ...settings, roomDistributionMode: 'fill-first' })
+                    }
+                    className="mt-0.5 text-indigo-600 focus:ring-indigo-600"
+                  />
+                  <div>
+                    <span className="font-semibold text-slate-900 block">Isi Penuh Berurutan</span>
+                    <span className="text-2xs text-slate-500">
+                      Ruang 01 diisi penuh sesuai kapasitas sebelum lanjut ke ruang berikutnya.
+                    </span>
+                  </div>
+                </label>
+                <label className="flex items-start gap-2 cursor-pointer pt-1.5 border-t border-slate-200/70">
+                  <input
+                    type="radio"
+                    name="dashboardRoomDist"
+                    checked={settings.roomDistributionMode === 'even-distribution'}
+                    onChange={() =>
+                      onUpdateSettings({ ...settings, roomDistributionMode: 'even-distribution' })
+                    }
+                    className="mt-0.5 text-indigo-600 focus:ring-indigo-600"
+                  />
+                  <div>
+                    <span className="font-semibold text-slate-900 block">Bagi Rata Seimbang</span>
+                    <span className="text-2xs text-slate-500">
+                      Peserta dibagi merata ke seluruh {rooms.length} ruang aktif (~
+                      {Math.round(students.length / Math.max(1, rooms.length))} siswa/ruang).
+                    </span>
+                  </div>
+                </label>
+              </div>
+            </div>
+
+            {/* Pola Penomoran Kursi */}
+            <div className="bg-slate-50/80 border border-slate-200 rounded-xl p-3.5 space-y-2">
+              <span className="block font-bold text-slate-800">
+                Pola Penomoran Meja dalam Ruang
+              </span>
+              <div className="space-y-1.5">
+                <label className="flex items-start gap-2 cursor-pointer">
+                  <input
+                    type="radio"
+                    name="dashboardSeatOrder"
+                    checked={(settings.seatOrderMode || 'normal') === 'normal'}
+                    onChange={() =>
+                      onUpdateSettings({ ...settings, seatOrderMode: 'normal' })
+                    }
+                    className="mt-0.5 text-indigo-600 focus:ring-indigo-600"
+                  />
+                  <div>
+                    <span className="font-semibold text-slate-900 block">Normal (Kiri &rarr; Kanan)</span>
+                    <span className="text-2xs text-slate-500">
+                      Nomor meja berurutan dari kiri ke kanan di setiap baris.
+                    </span>
+                  </div>
+                </label>
+                <label className="flex items-start gap-2 cursor-pointer pt-1.5 border-t border-slate-200/70">
+                  <input
+                    type="radio"
+                    name="dashboardSeatOrder"
+                    checked={settings.seatOrderMode === 'zigzag'}
+                    onChange={() =>
+                      onUpdateSettings({ ...settings, seatOrderMode: 'zigzag' })
+                    }
+                    className="mt-0.5 text-indigo-600 focus:ring-indigo-600"
+                  />
+                  <div>
+                    <span className="font-semibold text-slate-900 block">Zig-Zag (Ular per Baris)</span>
+                    <span className="text-2xs text-slate-500">
+                      Baris ganjil kiri &rarr; kanan, baris genap kanan &rarr; kiri.
+                    </span>
+                  </div>
+                </label>
+              </div>
+            </div>
+
+            {/* Pengelompokan & Kapasitas Cepat */}
+            <div className="bg-slate-50/80 border border-slate-200 rounded-xl p-3.5 space-y-2.5">
+              <span className="block font-bold text-slate-800">
+                Aturan Tambahan &amp; Kapasitas
+              </span>
+
+              <label className="flex items-start gap-2 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={Boolean(settings.sortGenderWithinRoom)}
+                  onChange={(e) =>
+                    onUpdateSettings({ ...settings, sortGenderWithinRoom: e.target.checked })
+                  }
+                  className="mt-0.5 rounded border-slate-300 text-indigo-600 focus:ring-indigo-600"
+                />
+                <span className="text-slate-700 leading-snug">
+                  Kelompokkan gender dalam ruang (<strong>Putra (L)</strong> lalu <strong>Putri (P)</strong>)
+                </span>
+              </label>
+
+              <div className="pt-2 border-t border-slate-200/70 space-y-1.5">
+                <label className="block text-2xs font-semibold text-slate-600">
+                  Kapasitas Standar per Ruang (Kursi):
+                </label>
+                <div className="flex items-center gap-1.5">
+                  <input
+                    type="number"
+                    min={1}
+                    max={100}
+                    value={settings.defaultRoomCapacity || 24}
+                    onChange={(e) =>
+                      onUpdateSettings({
+                        ...settings,
+                        defaultRoomCapacity: Math.max(1, parseInt(e.target.value, 10) || 24),
+                      })
+                    }
+                    className="w-16 px-2 py-1 font-mono font-bold text-xs bg-white border border-slate-300 rounded-md focus:border-indigo-600 focus:outline-none"
+                  />
+                  {onApplyUniformRoomCapacity && (
+                    <button
+                      type="button"
+                      onClick={() => onApplyUniformRoomCapacity(settings.defaultRoomCapacity || 24)}
+                      className="flex-1 px-2.5 py-1 text-2xs font-semibold text-indigo-800 bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 rounded-md transition-colors whitespace-nowrap"
+                    >
+                      Samakan Semua Ruang
+                    </button>
+                  )}
+                </div>
+              </div>
+            </div>
+          </div>
+
+          {/* Format Nomor Ujian / Peserta (Pilihan Preset & Format Manual) */}
+          <div className="bg-slate-50/80 border border-slate-200 rounded-xl p-4 space-y-3 text-xs">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-2 border-b border-slate-200">
+              <div className="flex items-center gap-2">
+                <Hash className="w-4 h-4 text-indigo-600" />
+                <div>
+                  <span className="font-bold text-slate-900 block">
+                    Format Nomor Ujian / Peserta
+                  </span>
+                  <span className="text-2xs text-slate-500">
+                    Pilih template standar atau susun pola format nomor ujian secara manual
+                  </span>
+                </div>
+              </div>
+
+              <div className="flex items-center gap-2 bg-white border border-indigo-200 rounded-lg px-3 py-1.5 shadow-2xs">
+                <span className="text-2xs font-semibold text-slate-500">Pratinjau:</span>
+                <span className="font-mono font-bold text-indigo-700 text-xs">
+                  {formatParticipantNumber({
+                    student: students[0] || {
+                      nis: '240101',
+                      className: 'X MIPA 1',
+                      attendanceNo: 1,
+                    },
+                    roomCode: rooms[0]?.code || 'R01',
+                    seatNumber: 1,
+                    globalIndex: 1,
+                    settings: { ...settings, preserveManualParticipantNo: false },
+                  })}
+                </span>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+              <div className="lg:col-span-2">
+                <label className="block text-2xs font-bold text-slate-700 mb-1">
+                  Pilihan Format Nomor Ujian
+                </label>
+                <select
+                  value={settings.participantFormatPreset || 'prefix-room-seat'}
+                  onChange={(e) => {
+                    const presetId = e.target.value as ParticipantNumberFormatPreset;
+                    const found = PARTICIPANT_FORMAT_PRESETS.find((p) => p.id === presetId);
+                    onUpdateSettings({
+                      ...settings,
+                      participantFormatPreset: presetId,
+                      participantCustomPattern:
+                        presetId === 'custom'
+                          ? settings.participantCustomPattern || '{PREFIX}-{RUANG}-{KURSI}'
+                          : found?.pattern || settings.participantCustomPattern,
+                    });
+                  }}
+                  className="w-full px-2.5 py-1.5 text-xs font-medium bg-white border border-slate-300 rounded-md focus:border-indigo-600 focus:outline-none"
+                >
+                  {PARTICIPANT_FORMAT_PRESETS.map((opt) => (
+                    <option key={opt.id} value={opt.id}>
+                      {opt.label} ({opt.pattern})
+                    </option>
+                  ))}
+                </select>
+                <p className="text-2xs text-slate-500 mt-1">
+                  {PARTICIPANT_FORMAT_PRESETS.find(
+                    (p) => p.id === (settings.participantFormatPreset || 'prefix-room-seat')
+                  )?.description}
+                </p>
+              </div>
+
+              <div>
+                <label className="block text-2xs font-bold text-slate-700 mb-1">
+                  Kode Awalan (Prefix)
+                </label>
+                <input
+                  type="text"
+                  value={settings.participantPrefix}
+                  onChange={(e) =>
+                    onUpdateSettings({ ...settings, participantPrefix: e.target.value.toUpperCase() })
+                  }
+                  placeholder="UJN"
+                  className="w-full px-2.5 py-1.5 font-mono text-xs bg-white border border-slate-300 rounded-md focus:border-indigo-600 focus:outline-none uppercase"
+                />
+              </div>
+
+              <div>
+                <label className="block text-2xs font-bold text-slate-700 mb-1">
+                  Digit Angka (Kursi / Absen)
+                </label>
+                <select
+                  value={settings.participantNumberDigits || 2}
+                  onChange={(e) =>
+                    onUpdateSettings({
+                      ...settings,
+                      participantNumberDigits: Number(e.target.value) as 2 | 3 | 4,
+                    })
+                  }
+                  className="w-full px-2.5 py-1.5 text-xs font-mono bg-white border border-slate-300 rounded-md focus:border-indigo-600 focus:outline-none"
+                >
+                  <option value={2}>2 Digit (01, 02)</option>
+                  <option value={3}>3 Digit (001, 002)</option>
+                  <option value={4}>4 Digit (0001, 0002)</option>
+                </select>
+              </div>
+            </div>
+
+            {settings.participantFormatPreset === 'custom' && (
+              <div className="bg-white border border-indigo-200 rounded-lg p-3 space-y-2.5">
+                <div>
+                  <label className="block text-2xs font-bold text-indigo-950 mb-1">
+                    Pola Format Nomor Ujian Manual
+                  </label>
+                  <input
+                    type="text"
+                    value={settings.participantCustomPattern ?? '{PREFIX}-{RUANG}-{KURSI}'}
+                    onChange={(e) =>
+                      onUpdateSettings({
+                        ...settings,
+                        participantCustomPattern: e.target.value,
+                      })
+                    }
+                    placeholder="Contoh: {PREFIX}/{TAHUN}/{KELAS}/{ABSEN}"
+                    className="w-full px-3 py-1.5 font-mono text-xs border border-slate-300 rounded-md focus:border-indigo-600 focus:outline-none"
+                  />
+                </div>
+
+                <div className="space-y-1">
+                  <span className="text-2xs font-semibold text-slate-500 block">
+                    Klik token untuk menyisipkan ke pola manual:
+                  </span>
+                  <div className="flex flex-wrap gap-1.5">
+                    {PARTICIPANT_PATTERN_TOKENS.map((t) => (
+                      <button
+                        key={t.token}
+                        type="button"
+                        onClick={() => {
+                          const current = settings.participantCustomPattern || '';
+                          const sep = current && !current.endsWith('-') && !current.endsWith('/') && !current.endsWith('.') ? '-' : '';
+                          onUpdateSettings({
+                            ...settings,
+                            participantCustomPattern: `${current}${sep}${t.token}`,
+                          });
+                        }}
+                        className="px-2 py-1 text-2xs font-mono bg-slate-100 hover:bg-indigo-50 text-slate-800 hover:text-indigo-800 border border-slate-200 hover:border-indigo-300 rounded transition-colors"
+                        title={`Sisipkan ${t.label} (Contoh: ${t.sample})`}
+                      >
+                        + {t.token} <span className="text-slate-400 font-sans">({t.label})</span>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </div>
+            )}
+
+            <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-slate-200/80">
+              <label className="flex items-center gap-2 cursor-pointer text-xs">
+                <input
+                  type="checkbox"
+                  checked={settings.preserveManualParticipantNo !== false}
+                  onChange={(e) =>
+                    onUpdateSettings({
+                      ...settings,
+                      preserveManualParticipantNo: e.target.checked,
+                    })
+                  }
+                  className="rounded border-slate-300 text-indigo-600 focus:ring-indigo-600"
+                />
+                <span className="font-medium text-slate-700">
+                  Pertahankan <strong>No. Ujian Manual</strong> per siswa saat menjalankan pembagian otomatis
+                </span>
+              </label>
+
+              <div className="flex items-center gap-1.5 text-slate-500">
+                <ShieldCheck className="w-4 h-4 text-emerald-600" />
+                <span>
+                  {settings.sortMethod === 'class-order'
+                    ? 'Pembagian ruang mengikuti urutan kelas yang Anda tetapkan.'
+                    : 'Penomoran kursi dijamin unik tanpa nomor ganda.'}
+                </span>
+              </div>
+            </div>
           </div>
         </div>
       </div>

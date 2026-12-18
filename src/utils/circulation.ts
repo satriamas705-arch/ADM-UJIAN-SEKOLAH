@@ -1,4 +1,12 @@
-import { Student, Room, ExamScheduleItem } from '../types';
+import { Student, Room, ExamScheduleItem, ExamSettings } from '../types';
+import { formatParticipantNumber } from './participantNumber';
+
+function normalizeSettingsArg(settingsOrPrefix: ExamSettings | string): Partial<ExamSettings> {
+  if (typeof settingsOrPrefix === 'string') {
+    return { participantPrefix: settingsOrPrefix || 'UJN' };
+  }
+  return settingsOrPrefix;
+}
 
 export type CirculationPattern =
   | 'fixed'
@@ -371,12 +379,12 @@ export function applyCirculationDayToStudents(
   rooms: Room[],
   pattern: CirculationPattern,
   dayIndex: number,
-  participantPrefix: string
+  settingsOrPrefix: ExamSettings | string
 ): Student[] {
   const numRooms = rooms.length;
   if (numRooms === 0 || dayIndex === 0 || pattern === 'fixed') return students;
 
-  const prefix = participantPrefix || 'UJN';
+  const settingsObj = normalizeSettingsArg(settingsOrPrefix);
   const roomIndexMap = new Map<string, number>();
   rooms.forEach((r, idx) => roomIndexMap.set(r.id, idx));
 
@@ -388,38 +396,51 @@ export function applyCirculationDayToStudents(
     }
   }
 
+  let globalCounter = 0;
   return students.map((student) => {
     if (!student.roomId || !student.seatNumber) return student;
     const currentRoomIdx = roomIndexMap.get(student.roomId);
     if (currentRoomIdx === undefined) return student;
 
     if (pattern === 'rotate-room-forward' || pattern === 'rotate-room-backward') {
+      globalCounter += 1;
       const targetRoomIdx =
         pattern === 'rotate-room-forward'
           ? (currentRoomIdx + (dayIndex % numRooms)) % numRooms
           : (currentRoomIdx - (dayIndex % numRooms) + numRooms) % numRooms;
       const targetRoom = rooms[targetRoomIdx];
       const clampedSeat = Math.min(student.seatNumber, Math.max(1, targetRoom.capacity));
-      const seatFormatted = String(clampedSeat).padStart(2, '0');
       return {
         ...student,
         roomId: targetRoom.id,
         roomName: targetRoom.name,
         seatNumber: clampedSeat,
-        participantNo: `${prefix}-${targetRoom.code}-${seatFormatted}`,
+        participantNo: formatParticipantNumber({
+          student,
+          roomCode: targetRoom.code,
+          seatNumber: clampedSeat,
+          globalIndex: globalCounter,
+          settings: settingsObj,
+        }),
       };
     }
 
     if (pattern === 'rotate-seat-shift') {
+      globalCounter += 1;
       const room = rooms[currentRoomIdx];
       const countInRoom = roomStudentCounts.get(room.id) || 1;
       const shiftStep = (dayIndex * (room.columns || 4)) % countInRoom;
       const newSeat = ((student.seatNumber - 1 + shiftStep) % countInRoom) + 1;
-      const seatFormatted = String(newSeat).padStart(2, '0');
       return {
         ...student,
         seatNumber: newSeat,
-        participantNo: `${prefix}-${room.code}-${seatFormatted}`,
+        participantNo: formatParticipantNumber({
+          student,
+          roomCode: room.code,
+          seatNumber: newSeat,
+          globalIndex: globalCounter,
+          settings: settingsObj,
+        }),
       };
     }
 
@@ -428,7 +449,7 @@ export function applyCirculationDayToStudents(
 }
 
 export type MatrixQuotaMap = Record<string, Record<string, number>>;
-export type MatrixSeatStyle = 'by-class-nis' | 'interleave-class' | 'by-class-name';
+export type MatrixSeatStyle = 'by-class-nis' | 'by-class-attendance' | 'interleave-class' | 'by-class-name';
 
 function compareNisNatural(a: string, b: string): number {
   const numA = Number(a);
@@ -585,10 +606,10 @@ export function applyQuotaMatrixToAllRooms(
   rooms: Room[],
   classes: string[],
   quotaMap: MatrixQuotaMap,
-  participantPrefix: string,
+  settingsOrPrefix: ExamSettings | string,
   seatStyle: MatrixSeatStyle = 'interleave-class'
 ): Student[] {
-  const prefix = participantPrefix || 'UJN';
+  const settingsObj = normalizeSettingsArg(settingsOrPrefix);
 
   // Group and sort students per class
   const classPools: Record<string, Student[]> = {};
@@ -606,6 +627,13 @@ export function applyQuotaMatrixToAllRooms(
       classPools[cls].sort((a, b) =>
         a.name.localeCompare(b.name, 'id', { sensitivity: 'base' })
       );
+    } else if (seatStyle === 'by-class-attendance') {
+      classPools[cls].sort((a, b) => {
+        const absA = a.attendanceNo && a.attendanceNo > 0 ? a.attendanceNo : 99999;
+        const absB = b.attendanceNo && b.attendanceNo > 0 ? b.attendanceNo : 99999;
+        if (absA !== absB) return absA - absB;
+        return compareNisNatural(a.nis, b.nis);
+      });
     } else {
       classPools[cls].sort((a, b) => compareNisNatural(a.nis, b.nis));
     }
@@ -617,6 +645,7 @@ export function applyQuotaMatrixToAllRooms(
   }
 
   const allocatedById = new Map<string, Student>();
+  let globalCounter = 0;
 
   for (const room of rooms) {
     const roomQuotas = quotaMap[room.id] || {};
@@ -662,13 +691,19 @@ export function applyQuotaMatrixToAllRooms(
 
     orderedForRoom.forEach((student, seatIdx) => {
       const seat = seatIdx + 1;
-      const seatFormatted = String(seat).padStart(2, '0');
+      globalCounter += 1;
       allocatedById.set(student.id, {
         ...student,
         roomId: room.id,
         roomName: room.name,
         seatNumber: seat,
-        participantNo: `${prefix}-${room.code}-${seatFormatted}`,
+        participantNo: formatParticipantNumber({
+          student,
+          roomCode: room.code,
+          seatNumber: seat,
+          globalIndex: globalCounter,
+          settings: settingsObj,
+        }),
       });
     });
   }
@@ -695,9 +730,9 @@ export function moveStudentToRoom(
   rooms: Room[],
   studentId: string,
   targetRoomId: string,
-  participantPrefix: string
+  settingsOrPrefix: ExamSettings | string
 ): Student[] {
-  const prefix = participantPrefix || 'UJN';
+  const settingsObj = normalizeSettingsArg(settingsOrPrefix);
   const targetRoom = rooms.find((r) => r.id === targetRoomId);
   const movingStudent = students.find((s) => s.id === studentId);
   if (!targetRoom || !movingStudent) return students;
@@ -729,7 +764,13 @@ export function moveStudentToRoom(
       const seat = idx + 1;
       seatMap.set(st.id, {
         seat,
-        pNo: `${prefix}-${rm.code}-${String(seat).padStart(2, '0')}`,
+        pNo: formatParticipantNumber({
+          student: st,
+          roomCode: rm.code,
+          seatNumber: seat,
+          globalIndex: seat,
+          settings: settingsObj,
+        }),
       });
     });
 
@@ -761,9 +802,9 @@ export function applyCustomDayMappingToStudents(
   rooms: Room[],
   targetToSourceRoomId: Record<string, string>,
   seatShiftStep: number,
-  participantPrefix: string
+  settingsOrPrefix: ExamSettings | string
 ): Student[] {
-  const prefix = participantPrefix || 'UJN';
+  const settingsObj = normalizeSettingsArg(settingsOrPrefix);
   const roomMap = new Map<string, Room>();
   rooms.forEach((r) => roomMap.set(r.id, r));
 
@@ -788,6 +829,7 @@ export function applyCustomDayMappingToStudents(
   }
 
   const updatedById = new Map<string, Student>();
+  let globalCounter = 0;
 
   bySourceRoom.forEach((group, sourceRoomId) => {
     const targetRoom = sourceToTarget.get(sourceRoomId) || roomMap.get(sourceRoomId);
@@ -800,13 +842,19 @@ export function applyCustomDayMappingToStudents(
     sortedGroup.forEach((st, idx) => {
       const newSeatIdx = (idx + shift) % count;
       const newSeat = newSeatIdx + 1;
-      const seatFormatted = String(newSeat).padStart(2, '0');
+      globalCounter += 1;
       updatedById.set(st.id, {
         ...st,
         roomId: targetRoom.id,
         roomName: targetRoom.name,
         seatNumber: newSeat,
-        participantNo: `${prefix}-${targetRoom.code}-${seatFormatted}`,
+        participantNo: formatParticipantNumber({
+          student: st,
+          roomCode: targetRoom.code,
+          seatNumber: newSeat,
+          globalIndex: globalCounter,
+          settings: settingsObj,
+        }),
       });
     });
   });
